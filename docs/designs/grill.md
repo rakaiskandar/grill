@@ -441,7 +441,7 @@ flowchart TD
 #### 2. `package.json` (Create)
 *   **Type / Scope**: Build & Dependency Configuration
 *   **Rationale**: Declares runtime dependencies (`react`, `react-dom`, `lucide-react`, `pdfjs-dist`, `@mozilla/readability`, `zod`, `idb`, `firebase`, `clsx`, `tailwind-merge`, `jszip`, `sql.js`) and development tools (`vite`, `@crxjs/vite-plugin`, `vite-plugin-static-copy`, `typescript`, `tailwindcss`, `postcss`, `autoprefixer`, `vitest`, `@vitest/coverage-v8`, `happy-dom`).
-*   **Proposed Changes**: Configure scripts for `dev`, `build`, `lint`, and `test`.
+*   **Proposed Changes**: Configure scripts for `dev`, `build`, `lint`, and `test`. Use TypeScript 7 for `tsc` and expose the TypeScript 6 compatibility API to typescript-eslint through an npm alias. Use `@tailwindcss/postcss` to compile Tailwind 4 styles.
 
 #### 3. `vite.config.ts` (Create)
 *   **Type / Scope**: Bundler Configuration
@@ -465,13 +465,13 @@ flowchart TD
 
 #### 7. `src/sidepanel/index.css` (Create)
 *   **Type / Scope**: Styling Entry Point
-*   **Rationale**: Imports `@tailwind base`, `@tailwind components`, and `@tailwind utilities` for extension styling.
+*   **Rationale**: Imports the Tailwind 4 stylesheet and explicitly loads the Side Panel theme configuration.
 *   **Proposed Changes**: Define core Tailwind directives and custom scrollbar styling.
 
 #### 8. `src/sidepanel/sidepanel.tsx` (Create)
 *   **Type / Scope**: React Mounting Entry
 *   **Rationale**: Mounts the React component tree into the Side Panel DOM.
-*   **Proposed Changes**: Initialize React 18 createRoot and render `<App />`.
+*   **Proposed Changes**: Initialize React 19 createRoot and render `<App />`.
 
 #### 9. `src/sidepanel/App.tsx` (Create)
 *   **Type / Scope**: UI Application Shell
@@ -635,7 +635,7 @@ flowchart TD
 
 #### 41. `postcss.config.js` (Create)
 *   **Type / Scope**: Build Configuration
-*   **Rationale**: Configures PostCSS plugins (`tailwindcss`, `autoprefixer`).
+*   **Rationale**: Compiles styles through the Tailwind 4 PostCSS adapter, which also handles vendor prefixes.
 *   **Proposed Changes**: Export standard PostCSS configuration.
 
 #### 42. `tsconfig.json` (Create)

@@ -1,6 +1,7 @@
 import tseslint from 'typescript-eslint'
+import { defineConfig, globalIgnores } from 'eslint/config'
 
-export default tseslint.config(
-  { ignores: ['dist/**', 'coverage/**'] },
+export default defineConfig(
+  globalIgnores(['dist/**', 'coverage/**']),
   ...tseslint.configs.recommended,
 )
