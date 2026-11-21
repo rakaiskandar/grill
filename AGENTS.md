@@ -18,7 +18,7 @@ You are assisting development on **grill**, a local-first Manifest V3 Chrome Ext
    - All long-lived state machines, PDF parsers, and Socratic evaluation loops must execute directly inside the Side Panel document context (`src/sidepanel/`).
 2. **Hybrid Inference via Firebase AI Logic**:
    - Single-quote triage, atomic Socratic interrogation, and failure flashcard generation target on-device Gemini Nano (`window.ai.languageModel` / `LanguageModel.create()`).
-   - Multi-quote cross-document synthesis and hardware fallbacks route to Cloud Gemini 2.5 Flash via Firebase AI Logic.
+   - Multi-quote cross-document synthesis and hardware fallbacks route to Cloud Gemini 3.5 Flash-Lite via Firebase AI Logic.
    - Dynamic token thresholds (`max_local_tokens: 1200`) are fetched from Firebase Remote Config and cached in `chrome.storage.local`.
    - Never bypass capability detection: always check `LanguageModel.availability()` before invoking on-device inference.
 3. **Chrome CSP & Dependency Packaging**:

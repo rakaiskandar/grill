@@ -12,7 +12,7 @@
 
 The extension implements a hybrid inference architecture using Firebase AI Logic:
 1. On-device Gemini Nano (via Chrome Built-in AI) handles single-quote triage, atomic Socratic interrogation, and failure flashcard generation locally with sub-200ms feedback and local execution.
-2. Cloud Gemini 2.5 Flash handles cross-quote synthesis, full-document dependency mapping, multi-paper citation synthesis, and hardware fallback.
+2. Cloud Gemini 3.5 Flash-Lite handles cross-quote synthesis, full-document dependency mapping, multi-paper citation synthesis, and hardware fallback.
 3. Firebase Remote Config supplies dynamic token-threshold routing, while Firebase App Check (with debug token support for development) and Firebase Auth safeguard backend resources and sync local IndexedDB decks to Cloud Firestore.
 
 ## The Problem
@@ -31,9 +31,9 @@ Researchers, engineers, and technical readers face a structural comprehension pr
 *   **Enforced Active Comprehension:** Run focused Socratic interrogation sessions (150-300 word atomic claim contexts) with a strict two-probe ceiling to verify reader understanding without cognitive fatigue.
 *   **Failure-Only Card Generation:** Generate active-recall flashcards strictly when the reader demonstrates a verified comprehension gap (`missed` verdict), eliminating flashcard inbox bloat.
 *   **Grounded Academic Citations:** Anchor every extracted quote as an immutable academic citation record (with document title, authors, DOI/URL, locator, and citation key) queryable across papers by topic or title.
-*   **NotebookLM-Style Literature Synthesis:** Enable multi-source cross-quote synthesis via Cloud Gemini 2.5 Flash, generating literature summaries with interactive, clickable citation chips (`[1]`, `[@Vaswani2017]`) linked back to exact source text.
+*   **NotebookLM-Style Literature Synthesis:** Enable multi-source cross-quote synthesis via Cloud Gemini 3.5 Flash-Lite, generating literature summaries with interactive, clickable citation chips (`[1]`, `[@Vaswani2017]`) linked back to exact source text.
 *   **Local-First Privacy and Speed:** Execute all single-paper triage, Socratic interrogation, and SM-2 scheduling on-device via Gemini Nano and IndexedDB without transmitting data to external servers.
-*   **Adaptive Hybrid Escalation:** Dynamically route cross-quote synthesis and remote deck backup to Cloud Gemini 2.5 Flash and Firestore via Firebase Remote Config and App Check debug-ready policies.
+*   **Adaptive Hybrid Escalation:** Dynamically route cross-quote synthesis and remote deck backup to Cloud Gemini 3.5 Flash-Lite and Firestore via Firebase Remote Config and App Check debug-ready policies.
 
 ## Non-Goals
 
@@ -87,7 +87,7 @@ Researchers, engineers, and technical readers face a structural comprehension pr
 
 *   **Given**: The user is drafting a literature review or researching a topic across multiple previously read papers.
 *   **When**: The user opens the "Research & Citations" tab in the Side Panel and types a research topic (e.g., *"routing instability in mixture of experts"*).
-*   **Then**: The extension queries the local IndexedDB multi-entry topic index to retrieve matching citations, passes them to Cloud Gemini 2.5 Flash via Firebase AI Logic, and renders a synthesized overview with interactive, clickable citation chips (`[1]`, `[2]`) that highlight the original quote and allow one-click BibTeX/APA citation copying.
+*   **Then**: The extension queries the local IndexedDB multi-entry topic index to retrieve matching citations, passes them to Cloud Gemini 3.5 Flash-Lite via Firebase AI Logic, and renders a synthesized overview with interactive, clickable citation chips (`[1]`, `[2]`) that highlight the original quote and allow one-click BibTeX/APA citation copying.
 
 --------------------------------------------------------------------------------
 
@@ -125,7 +125,7 @@ flowchart TD
         subgraph AISubsystem["Hybrid AI Engine (Firebase AI Logic)"]
             Router["Hybrid Routing Decider"]
             NanoClient["On-Device Client (window.ai.languageModel)"]
-            CloudClient["Cloud Client (Gemini 2.5 Flash)"]
+            CloudClient["Cloud Client (Gemini 3.5 Flash-Lite)"]
             RC["Remote Config Cache"]
         end
 
@@ -140,7 +140,7 @@ flowchart TD
         AppCheck["Firebase App Check (Debug Provider)"]
         Auth["Firebase Auth (Google Sign-In)"]
         Firestore[("Cloud Firestore: Decks Sync")]
-        CloudGemini["Vertex AI / Cloud Gemini 2.5 Flash"]
+        CloudGemini["Vertex AI / Cloud Gemini 3.5 Flash-Lite"]
     end
 
     Tab -->|"Selection / Page Events"| CS
@@ -261,7 +261,7 @@ Routing decisions are calculated locally before every inference call:
 ```mermaid
 flowchart TD
     Req["Inference Request"] --> CheckTask{"Task Type?"}
-    CheckTask -->|"Cross-Quote / Topic Synthesis"| Cloud["Route: Cloud Gemini 2.5 Flash"]
+    CheckTask -->|"Cross-Quote / Topic Synthesis"| Cloud["Route: Cloud Gemini 3.5 Flash-Lite"]
     CheckTask -->|"Single Quote / Triage / Socratic"| CheckTokens{"Estimated Tokens > max_local_tokens?"}
     CheckTokens -->|"Yes (> 1200)"| Cloud
     CheckTokens -->|"No (<= 1200)"| CheckHardware{"LanguageModel.availability()?"}
@@ -279,10 +279,10 @@ flowchart TD
 - **Remote Config Routing Policy (`routing_config`):**
   - `max_local_tokens`: `1200` (default)
   - `local_enabled`: `true`
-  - `cloud_model`: `"gemini-2.5-flash"`
+  - `cloud_model`: `"gemini-3.5-flash-lite"`
   - `enable_cross_quote_synthesis`: `true`
 - **Cross-Quote Synthesis Contract (`CrossQuoteSynthesisResponse`):**
-  When querying by research topic or paper title in the Research tab, Cloud Gemini 2.5 returns structured JSON:
+  When querying by research topic or paper title in the Research tab, Cloud Gemini 3.5 Flash-Lite returns structured JSON:
   ```typescript
   interface CrossQuoteSynthesisResponse {
     summary: string; // Markdown summary with inline citation chips (e.g., "[1]")
@@ -376,7 +376,7 @@ flowchart TD
 
 *   **Pros**: Avoids on-device model dependencies and hardware compatibility variance.
 *   **Cons**: High network latency (2-5s per question), transmits sensitive pre-publication drafts to cloud APIs, and breaks completely when offline.
-*   **Reason for Rejection**: Rejected by author: On-device Gemini Nano delivers sub-200ms feedback and local execution for reading workflows, while Cloud Gemini 2.5 Flash is reserved for token-heavy cross-document synthesis.
+*   **Reason for Rejection**: Rejected by author: On-device Gemini Nano delivers sub-200ms feedback and local execution for reading workflows, while Cloud Gemini 3.5 Flash-Lite is reserved for token-heavy cross-document synthesis.
 
 ### Alternative E: chrome.storage.local vs. IndexedDB
 
@@ -402,7 +402,7 @@ flowchart TD
 
 ### 1. Security & Privacy
 *   **On-Device Processing by Default:** Single-quote triage, Socratic evaluation, and flashcard generation execute 100% on-device via Gemini Nano. No document text or user responses are transmitted over the network unless the user initiates cloud synthesis or signs in for deck backup.
-*   **Firebase App Check Integrity:** All cloud requests to Cloud Gemini 2.5 Flash and Cloud Firestore require valid Firebase App Check tokens (using Debug Provider for development and local testing).
+*   **Firebase App Check Integrity:** All cloud requests to Cloud Gemini 3.5 Flash-Lite and Cloud Firestore require valid Firebase App Check tokens (using Debug Provider for development and local testing).
 *   **Manifest V3 CSP Compliance:** No remote script injection, `eval()`, or unbundled workers. All dependencies are bundled and packaged locally.
 
 ### 2. Performance & Latency
@@ -525,7 +525,7 @@ flowchart TD
 
 #### 19. `src/ai/cloud-gemini-client.ts` (Create)
 *   **Type / Scope**: Model Client Implementation
-*   **Rationale**: Implements `ModelClient` wrapping Firebase AI Logic SDK targeting Gemini 2.5 Flash.
+*   **Rationale**: Implements `ModelClient` wrapping Firebase AI Logic SDK targeting Gemini 3.5 Flash-Lite.
 *   **Proposed Changes**: Initialize Firebase AI service and handle cloud inference and synthesis queries.
 
 #### 20. `src/ai/hybrid-router.ts` (Create)
