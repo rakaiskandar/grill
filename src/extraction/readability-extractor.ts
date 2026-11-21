@@ -18,9 +18,15 @@ function preserveMath(doc: Document) {
 export function extractPage(doc: Document, url = doc.URL): RawDocument {
   const metadata = htmlMetadata(doc, url)
   const copy = doc.cloneNode(true) as Document
+  // Readability copies attributes when it replaces article elements.
+  for (const element of copy.querySelectorAll('*')) {
+    for (const name of element.getAttributeNames()) {
+      if (/^on/i.test(name)) element.removeAttribute(name)
+    }
+  }
   preserveMath(copy)
-  const article = new Readability(copy).parse()
-  const body = article?.content ? new DOMParser().parseFromString(article.content, 'text/html').body : copy.body
+  const article = new Readability(copy, { serializer: node => node as HTMLElement }).parse()
+  const body = article?.content ?? copy.body
   body.querySelectorAll('script, style, nav, footer').forEach(node => node.remove())
   const blocks = [...body.querySelectorAll('p,h1,h2,h3,h4,li,pre,blockquote')]
     .filter(node => !node.querySelector('p,h1,h2,h3,h4,li,pre,blockquote'))
