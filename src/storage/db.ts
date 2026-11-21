@@ -13,7 +13,8 @@ export interface Card {
   updatedAt: string
 }
 
-interface Review {
+export interface Review {
+  syncId?: string
   cardId: string
   reviewedAt: string
   rating: Rating
@@ -21,22 +22,27 @@ interface Review {
 }
 
 interface GrillDB extends DBSchema {
+  settings: { key: string; value: string }
   documents: { key: string; value: Paper & Pick<RawDocument, 'chunks'> }
   citations: { key: string; value: GroundedCitation; indexes: { topics: string; paperTitle: string } }
   cards: { key: string; value: Card; indexes: { due: string } }
-  reviews: { key: number; value: Review; indexes: { cardId: string } }
+  reviews: { key: number; value: Review; indexes: { cardId: string; syncId: string } }
 }
 
 function connect() {
   void navigator.storage?.persist?.().catch(() => false)
-  return openDB<GrillDB>('grill_db', 1, {
-    upgrade(db) {
-      db.createObjectStore('documents', { keyPath: 'id' })
-      const citations = db.createObjectStore('citations', { keyPath: 'id' })
-      citations.createIndex('topics', 'topics', { multiEntry: true })
-      citations.createIndex('paperTitle', 'paperTitle')
-      db.createObjectStore('cards', { keyPath: 'id' }).createIndex('due', 'sm2.nextReviewDate')
-      db.createObjectStore('reviews', { autoIncrement: true }).createIndex('cardId', 'cardId')
+  return openDB<GrillDB>('grill_db', 2, {
+    upgrade(db, oldVersion, _, tx) {
+      if (oldVersion < 1) {
+        db.createObjectStore('documents', { keyPath: 'id' })
+        const citations = db.createObjectStore('citations', { keyPath: 'id' })
+        citations.createIndex('topics', 'topics', { multiEntry: true })
+        citations.createIndex('paperTitle', 'paperTitle')
+        db.createObjectStore('cards', { keyPath: 'id' }).createIndex('due', 'sm2.nextReviewDate')
+        db.createObjectStore('reviews', { autoIncrement: true }).createIndex('cardId', 'cardId')
+      }
+      db.createObjectStore('settings')
+      tx.objectStore('reviews').createIndex('syncId', 'syncId', { unique: true })
     },
   })
 }
@@ -58,6 +64,7 @@ export async function recordReview(cardId: string, rating: Rating, latencyMs: nu
   const sm2 = calculateNextReview(card, rating, now)
   const updatedAt = new Date(Math.max(now.getTime(), Date.parse(card.updatedAt) + 1)).toISOString()
   await Promise.all([cards.put({ ...card, sm2, updatedAt }),
-    tx.objectStore('reviews').add({ cardId, rating, latencyMs, reviewedAt: now.toISOString() }), tx.done])
+    tx.objectStore('reviews').add({ syncId: crypto.randomUUID(), cardId, rating, latencyMs, reviewedAt: now.toISOString() }), tx.done])
+  window.dispatchEvent(new CustomEvent('grill-deck-change', { detail: cardId }))
   return sm2
 }
