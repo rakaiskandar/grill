@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { copyFile, mkdir } from 'node:fs/promises'
 
 // CRXJS resolves manifest resources before Rollup writes dist.
-const publicDir = resolve('node_modules/.cache/grill-public')
+const publicDir = resolve('node_modules/.cache/grill-extension-assets')
 const resources = [
   { src: 'node_modules/pdfjs-dist/build/pdf.worker.mjs', dest: resolve(publicDir, 'vendor') },
   { src: 'node_modules/sql.js/dist/sql-wasm.wasm', dest: publicDir },
@@ -23,7 +23,8 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     publicDir,
     plugins: [
       crx({ manifest: manifest as ManifestV3Export }),
-      ...(command === 'build' ? viteStaticCopy({ hook: 'buildStart', targets: resources }) : []),
+      ...(command === 'build' ? viteStaticCopy({ hook: 'buildStart',
+        targets: resources.map(resource => ({ ...resource, rename: { stripBase: true } })) }) : []),
     ],
     worker: { format: 'es' },
   }
