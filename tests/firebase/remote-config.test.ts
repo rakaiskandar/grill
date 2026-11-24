@@ -6,8 +6,9 @@ vi.mock('firebase/remote-config', () => ({ getRemoteConfig: () => ({}), fetchAnd
 vi.mock('../../src/firebase/config', () => ({ firebaseApp: vi.fn() }))
 vi.mock('../../src/firebase/app-check', () => ({ appCheck: vi.fn() }))
 afterEach(() => vi.unstubAllGlobals())
-it('upgrades the former default in cached and freshly fetched routing policies', async () => {
-  const legacy = { cloud_model: 'gemini-2.5-flash', max_local_tokens: 777 }
+it.each(['gemini-2.5-flash', 'models/gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash'])(
+  'migrates %s to Flash-Lite in cached and freshly fetched policies', async model => {
+  const legacy = { cloud_model: model, max_local_tokens: 777 }
   const local = { get: async () => ({ routing_config: legacy }), set: vi.fn() }
   vi.stubGlobal('chrome', { storage: { local } })
   const migrated = { ...defaults, max_local_tokens: 777, cloud_model: 'gemini-3.5-flash-lite' }

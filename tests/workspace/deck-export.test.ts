@@ -9,7 +9,7 @@ import type { ExportRow } from '../../src/storage/export-fields'
 it('packages the deck as an Anki SQLite collection and retains its passage in text exports', async () => {
   const row: ExportRow = {
     card: { id: 'card', documentId: 'paper', citationId: 'source', front: 'Why?', back: 'Explanation', cachedQuote: 'Source text.',
-      updatedAt: '2026-11-01', sm2: { interval: 1, repetition: 0, easeFactor: 2.5, nextReviewDate: '2026-11-02' } },
+      createdAt: '2026-11-01', updatedAt: '2026-11-01', archived: false },
     citation: { id: 'source', documentId: 'paper', citationKey: 'Author2026', paperTitle: 'Study', authors: ['Author'],
       text: 'Source text.', locator: { page: 3 }, topics: [], createdAt: '', sourceUrl: 'https://example.org' },
   }

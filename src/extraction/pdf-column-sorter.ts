@@ -12,9 +12,9 @@ function rowsOf(items: BoundingBoxItem[]) {
   return rows.map(row => row.sort((a, b) => a.x - b.x))
 }
 
-export function sortPdfColumns(items: BoundingBoxItem[]): string {
+export function orderPdfRows(items: BoundingBoxItem[]): Row[] {
   const rows = rowsOf(items)
-  if (!rows.length) return ''
+  if (!rows.length) return []
   const left = Math.min(...items.map(item => item.x))
   const right = Math.max(...items.map(item => item.x + item.width))
   // Score vertical cuts by the number of occupied rows on both sides.
@@ -39,18 +39,54 @@ export function sortPdfColumns(items: BoundingBoxItem[]): string {
       if (support >= 2 && gap >= (right - left) * 0.035 && score > best) { best = score; gutter = x }
     }
   }
-  const lines: string[] = [], deferred: string[] = []
-  const join = (row: Row) => row.map(item => item.str.trim()).join(' ')
+  const lines: Row[] = [], deferred: Row[] = []
+
   for (const row of rows) {
     const cut = gutter
     if (cut === undefined || row.some(item => item.x < cut && item.x + item.width > cut)) {
-      lines.push(...deferred.splice(0), join(row))
+      lines.push(...deferred.splice(0), row)
     } else {
-      const first = join(row.filter(item => item.x < cut))
-      const second = join(row.filter(item => item.x >= cut))
-      if (first) lines.push(first)
-      if (second) deferred.push(second)
+      const first = row.filter(item => item.x < cut)
+      const second = row.filter(item => item.x >= cut)
+      if (first.length) lines.push(first)
+      if (second.length) deferred.push(second)
     }
   }
-  return [...lines, ...deferred].join('\n')
+  return [...lines, ...deferred]
+}
+
+export function sortPdfColumns(items: BoundingBoxItem[]) {
+  return orderPdfRows(items).map(row => row.map(item => item.str.trim()).join(' ')).join('\n')
+}
+
+const bodyHeading = /^(?:\d+(?:\.\d+)*[.)]?\s+)?(abstract|introduction)\b/i
+const endHeading = /^(?:\d+(?:\.\d+)*[.)]?\s+)?(?:references|bibliography|works cited|acknowledg(?:e)?ments?|appendix)\b/i
+
+export function pdfBodyPage(text: string, page: number, previousSection?: string) {
+  let lines = text.split('\n')
+  if (page === 1) {
+    const start = lines.findIndex(line => bodyHeading.test(line.trim()))
+    if (start >= 0) lines = lines.slice(start)
+  }
+  const end = lines.findIndex(line => endHeading.test(line.trim()))
+  if (end >= 0) lines = lines.slice(0, end)
+  const chunks: { text: string; locator: { page: number; section?: string } }[] = []
+  let section = previousSection
+  let paragraph: string[] = []
+  function flush() {
+    if (paragraph.length) chunks.push({ text: paragraph.join('\n'), locator: { page, section } })
+    paragraph = []
+  }
+  for (const line of lines) {
+    const match = line.trim().match(bodyHeading)
+    if (match) {
+      flush()
+      section = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase()
+      const following = line.trim().slice(match[0].length).replace(/^\s*[-:.\u2014]\s*/, '').trim()
+      if (following) paragraph.push(following)
+    } else if (line.trim()) paragraph.push(line)
+    else flush()
+  }
+  flush()
+  return { chunks, done: end >= 0, section }
 }

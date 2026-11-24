@@ -18,7 +18,7 @@ export async function infer<T>(request: ModelRequest<T>, allowCloud = request.ta
         void prepareNano().catch(() => undefined)
       } else {
         if (!needsDownload && availability !== 'available')
-          throw new Error('Chrome reports Gemini Nano is unavailable in this side panel. Check the model status in chrome://on-device-internals.')
+          throw new Error('Chrome reports Gemini Nano is unavailable in this browser context. Check the model status in chrome://on-device-internals.')
         // In local-only mode, let Chrome finish installing the model for this request.
         await prepareNano()
         const count = await countPromptTokens(request.text)

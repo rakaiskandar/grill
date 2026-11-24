@@ -3,7 +3,7 @@ import { startSync } from '../../src/firebase/sync-engine'
 import { type Card } from '../../src/storage/db'
 
 const sdk = vi.hoisted(() => ({ open: vi.fn(), listen: vi.fn(), transact: vi.fn() }))
-vi.mock('../../src/storage/db', () => ({ openGrillDB: sdk.open }))
+vi.mock('../../src/storage/db', async original => ({ ...await original<typeof import('../../src/storage/db')>(), openGrillDB: sdk.open }))
 vi.mock('../../src/firebase/app-check', () => ({ verifyAppCheck: vi.fn() }))
 vi.mock('../../src/firebase/config', () => ({ firebaseApp: vi.fn() }))
 vi.mock('../../src/firebase/auth', () => ({ firebaseAuth: () => ({ currentUser: { uid: 'reader' } }) }))
@@ -14,7 +14,7 @@ it('resolves card conflicts by timestamp on push and pull and detaches snapshot 
   const early = '2026-01-01T00:00:00.000Z'
   const late = '2026-01-02T00:00:00.000Z'
   const card: Card = { id: 'card', citationId: 'cite', documentId: 'paper', cachedQuote: 'Passage', front: 'Question', back: 'Answer',
-    updatedAt: late, sm2: { interval: 1, repetition: 0, easeFactor: 2.5, nextReviewDate: late } }
+    createdAt: late, updatedAt: late, archived: false }
   const localCard = { get: vi.fn().mockResolvedValue(card), put: vi.fn() }
   const owner = { get: vi.fn().mockResolvedValue(undefined), put: vi.fn() }
   const reviews = { iterate: () => [], index: () => ({ iterate: () => [] }) }

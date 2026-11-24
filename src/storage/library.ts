@@ -1,0 +1,128 @@
+import { chunkParagraphs, hashText, MAX_CHUNKS_PER_DOC, normalizeText } from '../extraction/chunker'
+import { citationKey, makeCitation } from '../extraction/metadata-parser'
+import type { GroundedCitation, Paper, RawDocument } from '../extraction/types'
+import { rankQuotes } from '../session/quote-triager'
+import { openGrillDB } from '../storage/db'
+
+export type RankedCitation = GroundedCitation & { score: number }
+
+export function rankCitations(rows: GroundedCitation[]): RankedCitation[] {
+  return rankQuotes(rows).flatMap(quote => {
+    const citation = rows.find(row => row.text === quote.text)
+    return citation ? [{ ...citation, score: quote.score }] : []
+  })
+}
+
+function tokens(value: string) {
+  return [...new Set(value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])]
+}
+
+function sourceAddress(url: string) {
+  return url.split('#', 1)[0]
+}
+
+function boundedPassages(rows: GroundedCitation[]) {
+  rows.sort((a, b) => (a.locator.page ?? 0) - (b.locator.page ?? 0) ||
+    (a.locator.paragraph ?? 0) - (b.locator.paragraph ?? 0))
+  const passages: GroundedCitation[] = []
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const text = normalizeText(row.text)
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    passages.push(row)
+    if (passages.length === MAX_CHUNKS_PER_DOC) break
+  }
+  return passages
+}
+
+export async function ingest(doc: RawDocument) {
+  const chunks = chunkParagraphs(doc.chunks)
+  const documentHash = await hashText(doc.chunks.map(chunk => chunk.text).join('\n'))
+  const sourceKey = JSON.stringify([sourceAddress(new URL(doc.metadata.sourceUrl).href), documentHash])
+  const hashes = await Promise.all(chunks.map(chunk => hashText(chunk.text)))
+  const tx = (await openGrillDB()).transaction(['documents', 'citations'], 'readwrite')
+  const documents = tx.objectStore('documents')
+  const citations = tx.objectStore('citations')
+  const existing = await documents.index('sourceKey').get(sourceKey)
+  const metadata = { ...doc.metadata, id: existing?.id ?? doc.metadata.id, documentHash }
+  const seen = new Set<string>()
+  const rows = existing ? await citations.index('documentId').getAll(existing.id) : chunks.flatMap((quote, index) => {
+    const textHash = hashes[index]
+    if (seen.has(textHash)) return []
+    seen.add(textHash)
+    return [{ ...makeCitation(metadata, quote, tokens(quote.text)), textHash }]
+  })
+  if (!existing) {
+    await Promise.all([documents.put({ ...metadata, chunks, sourceKey, pdfUrl: doc.pdfUrl, pdfBytes: doc.pdfBytes }),
+      ...rows.map(row => citations.put(row))])
+  }
+  await tx.done
+  return { documentId: metadata.id, claims: rankCitations(rows) }
+}
+
+export async function loadReferences() {
+  const tx = (await openGrillDB()).transaction(['documents', 'citations'])
+  const [documents, citations] = await Promise.all([
+    tx.objectStore('documents').getAll(), tx.objectStore('citations').getAll(),
+  ])
+  const byDocument = new Map<string, GroundedCitation[]>()
+  const newest = new Map<string, string>()
+  for (const row of citations) {
+    const list = byDocument.get(row.documentId) ?? []
+    list.push(row)
+    byDocument.set(row.documentId, list)
+    if (row.createdAt > (newest.get(row.documentId) ?? '')) newest.set(row.documentId, row.createdAt)
+  }
+  const bySource = new Map<string, { source: Paper; passages: GroundedCitation[] }>()
+  documents.sort((a, b) =>
+    Number(byDocument.has(b.id)) - Number(byDocument.has(a.id)) ||
+    Number(!!b.sourceKey) - Number(!!a.sourceKey) ||
+    (newest.get(b.id) ?? '').localeCompare(newest.get(a.id) ?? ''))
+  for (const { id, sourceUrl, title, authors, year, doi, organization } of documents) {
+    const address = sourceAddress(sourceUrl) || id
+    if (bySource.has(address)) continue
+    const passages = boundedPassages(byDocument.get(id) ?? [])
+    bySource.set(address, { source: { id, sourceUrl, title, authors, year, doi, organization }, passages })
+  }
+  return [...bySource.values()].sort((a, b) => a.source.title.localeCompare(b.source.title))
+}
+
+export async function searchCitations(query: string, documentId: string) {
+  const terms = tokens(query)
+  const citations = await (await openGrillDB()).getAllFromIndex('citations', 'documentId', documentId)
+  if (!terms.length) return boundedPassages(citations)
+  return boundedPassages(citations.filter(row => {
+    const title = row.paperTitle.normalize('NFKC').toLowerCase()
+    const topics = new Set(row.topics.length ? row.topics : tokens(row.text))
+    return terms.every(term => topics.has(term) || title.includes(term))
+  }))
+}
+
+export function locator(c: GroundedCitation) {
+  return [c.locator.section, c.locator.page && 'Page ' + c.locator.page,
+    c.locator.paragraph && 'Paragraph ' + c.locator.paragraph].filter(Boolean).join(' · ')
+}
+
+export function formatCitation(source: Paper, format: 'APA' | 'BibTeX') {
+  if (format === 'BibTeX') {
+    const escape = (value: string) => value.replace(/\\/g, '\\textbackslash{}').replace(/(?<!\\)[%&_$#]/g, '\\$&')
+    const author = source.organization ? '{' + escape(source.organization) + '}' :
+      source.authors.map(name => escape(name.replace(/[{}]/g, ''))).join(' and ')
+    const fields = Object.entries({ title: source.title, year: source.year, doi: source.doi, url: source.sourceUrl })
+      .filter(([, value]) => value).map(([key, value]) => '  ' + key + ' = {' + escape(value!.replace(/[{}]/g, '')) + '}')
+    if (author) fields.splice(1, 0, '  author = {' + author + '}')
+    return '@misc{' + citationKey(source) + ',\n' + fields.join(',\n') + '\n}'
+  }
+  const authors = source.organization ? [source.organization] : source.authors.map(name => {
+    const [family, given] = name.split(',').map(part => part.trim())
+    const parts = family.split(/\s+/)
+    const surname = given ? family : parts.pop()
+    const initials = (given ? given.split(/\s+/) : parts).map(part => part[0] + '.').join(' ')
+    return initials ? surname + ', ' + initials : surname
+  })
+  const author = authors.length > 1 ? authors.slice(0, -1).join(', ') + ', & ' + authors.at(-1) : authors[0]
+  const date = '(' + (source.year || 'n.d.') + ').'
+  return [author, author ? date : undefined, source.title.replace(/[.]$/, '') + '.', author ? undefined : date,
+    source.doi ? 'https://doi.org/' + source.doi : source.sourceUrl].filter(Boolean).join(' ')
+}

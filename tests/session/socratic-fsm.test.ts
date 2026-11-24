@@ -3,13 +3,15 @@ import { SocraticSession } from '../../src/session/socratic-fsm'
 import { rankQuotes } from '../../src/session/quote-triager'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 
-const put = vi.hoisted(() => vi.fn())
-vi.mock('../../src/storage/db', () => ({ openGrillDB: async () => ({
-  transaction: () => ({ objectStore: () => ({ put }), done: Promise.resolve() }),
+const { put, committed, notifyDeckChange } = vi.hoisted(() => ({
+  put: vi.fn(), committed: vi.fn(), notifyDeckChange: vi.fn(),
+}))
+vi.mock('../../src/storage/db', () => ({ notifyDeckChange, openGrillDB: async () => ({
+  transaction: () => ({ objectStore: () => ({ put }), done: committed() }),
 }) }))
 const citation = makeCitation({ id: 'd', title: 'P', sourceUrl: 'p', authors: [] }, { text: 'Excerpt.', locator: {} }, [])
 const partial = { verdict: 'partial_probing', reasoning: 'Incomplete', probe_question: 'Why?' }
-beforeEach(() => put.mockClear())
+beforeEach(() => { put.mockReset(); notifyDeckChange.mockReset(); committed.mockReset().mockResolvedValue(undefined) })
 function deferred() {
   let resolve!: (value: unknown) => void
   const promise = new Promise<unknown>(accept => { resolve = accept })
@@ -17,8 +19,8 @@ function deferred() {
 }
 
 it('retries a failed card write without evaluating the learner again', async () => {
-  const generate = vi.fn().mockResolvedValueOnce({ verdict: 'missed', grounded_explanation: 'Explanation' })
-    .mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce({ front: 'Question', back: 'Answer' })
+  const generate = vi.fn().mockResolvedValue({ verdict: 'missed', grounded_explanation: 'Explanation' })
+  put.mockRejectedValueOnce(Error('offline'))
   const fsm = new SocraticSession(citation, 'How?', vi.fn(), generate)
   await fsm.answer(' ')
   expect(generate).not.toHaveBeenCalled()
@@ -77,17 +79,32 @@ it('restores a retryable evaluation after errors and skips cards on mastery', as
   expect(fsm.state.phase).toBe('mastered')
   expect(put).not.toHaveBeenCalled()
 })
-it('drops a pending failure card if the reader overrides during generation', async () => {
-  const card = deferred()
-  const generate = vi.fn().mockResolvedValueOnce({ verdict: 'missed', grounded_explanation: 'Quote' }).mockReturnValueOnce(card.promise)
+it('writes the original question and grounded explanation and waits for the commit before showing success', async () => {
+  const transaction = deferred()
+  committed.mockReturnValue(transaction.promise)
+  const generate = vi.fn().mockResolvedValue({ verdict: 'missed', grounded_explanation: 'Grounded explanation' })
   const fsm = new SocraticSession(citation, 'How?', vi.fn(), generate)
   const pending = fsm.answer('Unsure')
-  await Promise.resolve()
-  fsm.markUnderstood()
-  card.resolve({ front: 'Q', back: 'A' })
+  await vi.waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  expect(fsm.state.phase).toBe('missed')
+  expect(notifyDeckChange).not.toHaveBeenCalled()
+  expect(put).toHaveBeenCalledWith(expect.objectContaining({
+    id: expect.any(String), documentId: citation.documentId, citationId: citation.id, front: 'How?',
+    back: 'Grounded explanation', cachedQuote: citation.text, createdAt: expect.any(String), archived: false,
+  }))
+  transaction.resolve(undefined)
   await pending
-  expect(put).not.toHaveBeenCalled()
+  expect(fsm.state.phase).toBe('cardGenerated')
+  expect(notifyDeckChange).toHaveBeenCalledOnce()
+  expect(generate).toHaveBeenCalledOnce()
 })
+
+it('removes reference-only lines and citation numbers from scoring', () => {
+  const quotes = ['[12] T. Author. DOI: 10.1000/112233', 'Smith et al. (Author, 2020)',
+    'A claim yields 12% (Author, 2020) [5].'].map(text => ({ text, locator: {} }))
+  expect(rankQuotes(quotes)).toEqual([{ ...quotes[2], score: 4.5 }])
+})
+
 it('ranks five excerpts by glossary occurrences, metrics and causal words', () => {
   const quotes = ['empty', 'ML yields 20% because C++', 'MLP', '2', '3', '4', '5'].map(text => ({ text, locator: {} }))
   const ranked = rankQuotes(quotes, ['ML', 'C++'])

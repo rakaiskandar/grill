@@ -1,6 +1,5 @@
-import { openDB, type DBSchema } from 'idb'
+import { openDB, unwrap, type DBSchema } from 'idb'
 import type { RawDocument, Paper, GroundedCitation } from '../extraction/types'
-import { calculateNextReview, type Rating, type Schedule } from './sm2'
 
 export interface Card {
   id: string
@@ -9,7 +8,8 @@ export interface Card {
   cachedQuote: string
   front: string
   back: string
-  sm2: Schedule
+  createdAt: string
+  archived: boolean
   updatedAt: string
 }
 
@@ -17,54 +17,81 @@ export interface Review {
   syncId?: string
   cardId: string
   reviewedAt: string
-  rating: Rating
+  rating: 1 | 2 | 3 | 4
   latencyMs: number
 }
 
+export type StoredDocument = Paper & Omit<RawDocument, 'metadata'> & { sourceKey?: string }
+type CardRecord = Omit<Card, 'createdAt' | 'archived'> & Partial<Pick<Card, 'createdAt' | 'archived'>> & { sm2?: unknown }
+
 interface GrillDB extends DBSchema {
   settings: { key: string; value: string }
-  documents: { key: string; value: Paper & Pick<RawDocument, 'chunks'> }
-  citations: { key: string; value: GroundedCitation; indexes: { topics: string; paperTitle: string } }
-  cards: { key: string; value: Card; indexes: { due: string } }
+  documents: { key: string; value: StoredDocument; indexes: { sourceKey: string } }
+  citations: { key: string; value: GroundedCitation; indexes: { topics: string; paperTitle: string; documentId: string } }
+  cards: { key: string; value: Card }
   reviews: { key: number; value: Review; indexes: { cardId: string; syncId: string } }
+}
+
+export function normalizeCard(record: CardRecord): Card {
+  const card = { ...record, createdAt: record.createdAt ?? record.updatedAt, archived: record.archived ?? false }
+  delete card.sm2
+  return card
 }
 
 function connect() {
   void navigator.storage?.persist?.().catch(() => false)
-  return openDB<GrillDB>('grill_db', 2, {
+  return openDB<GrillDB>('grill_db', 3, {
     upgrade(db, oldVersion, _, tx) {
       if (oldVersion < 1) {
         db.createObjectStore('documents', { keyPath: 'id' })
         const citations = db.createObjectStore('citations', { keyPath: 'id' })
         citations.createIndex('topics', 'topics', { multiEntry: true })
         citations.createIndex('paperTitle', 'paperTitle')
-        db.createObjectStore('cards', { keyPath: 'id' }).createIndex('due', 'sm2.nextReviewDate')
+        db.createObjectStore('cards', { keyPath: 'id' })
         db.createObjectStore('reviews', { autoIncrement: true }).createIndex('cardId', 'cardId')
       }
-      db.createObjectStore('settings')
-      tx.objectStore('reviews').createIndex('syncId', 'syncId', { unique: true })
+      if (oldVersion < 2) {
+        db.createObjectStore('settings')
+        tx.objectStore('reviews').createIndex('syncId', 'syncId', { unique: true })
+      }
+      tx.objectStore('documents').createIndex('sourceKey', 'sourceKey', { unique: true })
+      tx.objectStore('citations').createIndex('documentId', 'documentId')
+      const cards = tx.objectStore('cards')
+      const legacyCards: IDBObjectStore = unwrap(cards)
+      if (legacyCards.indexNames.contains('due')) legacyCards.deleteIndex('due')
+      if (oldVersion > 0) {
+        void (async () => {
+          for await (const cursor of cards.iterate()) await cursor.update(normalizeCard(cursor.value))
+        })().catch(() => tx.abort())
+      }
+    },
+    blocking() {
+      void connection?.then(db => db.close())
+      connection = undefined
     },
   })
 }
+
 let connection: ReturnType<typeof connect> | undefined
 export function openGrillDB() {
   return connection ??= connect().catch(error => { connection = undefined; throw error })
 }
 
-export async function saveDocument(doc: RawDocument) {
-  return (await openGrillDB()).put('documents', { ...doc.metadata, chunks: doc.chunks })
+export function notifyDeckChange(id: string) {
+  try {
+    const channel = new BroadcastChannel('grill-deck')
+    channel.postMessage(id)
+    channel.close()
+  } catch {
+    window.dispatchEvent(new CustomEvent('grill-deck-change', { detail: id }))
+  }
 }
 
-export async function recordReview(cardId: string, rating: Rating, latencyMs: number) {
-  const tx = (await openGrillDB()).transaction(['cards', 'reviews'], 'readwrite')
-  const cards = tx.objectStore('cards')
-  const card = await cards.get(cardId)
-  if (!card) throw new Error('Unknown card')
-  const now = new Date()
-  const sm2 = calculateNextReview(card, rating, now)
-  const updatedAt = new Date(Math.max(now.getTime(), Date.parse(card.updatedAt) + 1)).toISOString()
-  await Promise.all([cards.put({ ...card, sm2, updatedAt }),
-    tx.objectStore('reviews').add({ syncId: crypto.randomUUID(), cardId, rating, latencyMs, reviewedAt: now.toISOString() }), tx.done])
-  window.dispatchEvent(new CustomEvent('grill-deck-change', { detail: cardId }))
-  return sm2
+export async function editCard(id: string, patch: Partial<Pick<Card, 'front' | 'back' | 'archived'>>) {
+  const tx = (await openGrillDB()).transaction('cards', 'readwrite')
+  const card = await tx.store.get(id)
+  if (!card) throw new Error('This card is unavailable.')
+  const updatedAt = new Date(Math.max(Date.now(), Date.parse(card.updatedAt) + 1)).toISOString()
+  await Promise.all([tx.store.put({ ...card, ...patch, updatedAt }), tx.done])
+  notifyDeckChange(id)
 }

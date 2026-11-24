@@ -26,6 +26,11 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       ...(command === 'build' ? viteStaticCopy({ hook: 'buildStart',
         targets: resources.map(resource => ({ ...resource, rename: { stripBase: true } })) }) : []),
     ],
+    build: { rollupOptions: { input: {
+      popup: resolve('src/popup/index.html'),
+      overlay: resolve('src/overlay/index.html'),
+      workspace: resolve('src/workspace/index.html'),
+    } } },
     worker: { format: 'es' },
   }
 })

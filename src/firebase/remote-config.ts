@@ -4,10 +4,14 @@ import { firebaseApp } from './config'
 import { appCheck } from './app-check'
 
 const defaultCloudModel = 'gemini-3.5-flash-lite'
+const legacyCloudModels = new Set(['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash'])
 const policy = z.object({
   max_local_tokens: z.number().int().positive().default(1200), local_enabled: z.boolean().default(true),
   cloud_model: z.string().trim().min(1).default(defaultCloudModel)
-    .transform(model => model === 'gemini-2.5-flash' ? defaultCloudModel : model),
+    .transform(value => {
+      const model = value.replace(/^models\//, '')
+      return legacyCloudModels.has(model) ? defaultCloudModel : model
+    }),
   enable_cross_quote_synthesis: z.boolean().default(true),
 })
 export type RoutingConfig = z.infer<typeof policy>

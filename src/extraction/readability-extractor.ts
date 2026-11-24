@@ -1,6 +1,9 @@
 import { Readability } from '@mozilla/readability'
 import { htmlMetadata } from './metadata-parser'
-import type { RawDocument } from './types'
+import type { ExtractedQuote, RawDocument } from './types'
+
+const chromeElements = 'nav, aside, footer, script, style, noscript, [role="navigation"], [role="complementary"], .navbar, .sidebar, .toc, #toc, .table-of-contents, button, [role="button"]'
+const blockSelector = 'p,h1,h2,h3,h4,li,pre,blockquote,table'
 
 function preserveMath(doc: Document) {
   for (const node of doc.querySelectorAll('.katex, .MathJax, mjx-container, math, script[type^="math/tex"]')) {
@@ -15,24 +18,59 @@ function preserveMath(doc: Document) {
   }
 }
 
+function blockText(node: Element) {
+  if (node.tagName === 'PRE') {
+    const code = node.querySelector('code') ?? node
+    const language = [...code.classList, ...node.classList].find(name => /^(language|lang)-[\w+-]+$/.test(name))
+    const content = (code.textContent ?? '').trimEnd()
+    const fence = '~'.repeat(Math.max(3, ...(content.match(/~+/g) ?? []).map(run => run.length + 1)))
+    return fence + (language?.replace(/^(language|lang)-/, '') ?? '') + '\n' + content + '\n' + fence
+  }
+  if (node.tagName === 'TABLE') {
+    const rows = [...node.querySelectorAll('tr')].map(row => [...row.querySelectorAll('th,td')]
+      .map(cell => (cell.textContent ?? '').trim().replace(/\s+/g, ' ').replaceAll('|', '\\|')))
+    if (!rows.length) return ''
+    const width = Math.max(...rows.map(row => row.length))
+    rows.splice(1, 0, Array<string>(width).fill('---'))
+    return rows.map(row => '| ' + Array.from({ length: width }, (_, col) => row[col] ?? '').join(' | ') + ' |').join('\n')
+  }
+  return node.textContent?.trim() ?? ''
+}
+
 export function extractPage(doc: Document, url = doc.URL): RawDocument {
   const metadata = htmlMetadata(doc, url)
   const copy = doc.cloneNode(true) as Document
-  // Readability copies attributes when it replaces article elements.
   for (const element of copy.querySelectorAll('*')) {
-    for (const name of element.getAttributeNames()) {
-      if (/^on/i.test(name)) element.removeAttribute(name)
-    }
+    for (const name of element.getAttributeNames()) if (/^on/i.test(name)) element.removeAttribute(name)
   }
   preserveMath(copy)
-  const article = new Readability(copy, { serializer: node => node as HTMLElement }).parse()
-  const body = article?.content ?? copy.body
-  body.querySelectorAll('script, style, nav, footer').forEach(node => node.remove())
-  const blocks = [...body.querySelectorAll('p,h1,h2,h3,h4,li,pre,blockquote')]
-    .filter(node => !node.querySelector('p,h1,h2,h3,h4,li,pre,blockquote'))
-  const chunks = (blocks.length ? blocks : [body]).map(node => node.textContent?.trim() || '').filter(Boolean)
-    .map((text, i) => ({ text, locator: { paragraph: i + 1 } }))
+  copy.querySelectorAll(chromeElements).forEach(node => node.remove())
+  const main = copy.querySelector('main')
+  const docs = copy.querySelector('main article, .markdown-body, .theme-doc-markdown, [data-docs-content]')
+    ?? (main?.querySelector('pre code') ? main : null)
+  const article = docs ? null : new Readability(copy.cloneNode(true) as Document, { serializer: node => node as HTMLElement }).parse()
+  const body = docs ?? article?.content ?? main ?? copy.body
+  const chunks: ExtractedQuote[] = []
+  let section: string | undefined
+  const push = (text: string) => { if (text) chunks.push({ text, locator: { paragraph: chunks.length + 1, section } }) }
+  for (const node of body.querySelectorAll(blockSelector)) {
+    if (node.parentElement?.closest('pre,table')) continue
+    if (/^H[1-4]$/.test(node.tagName)) section = blockText(node)
+    else if (node.matches('pre,table') || !node.querySelector(blockSelector)) push(blockText(node))
+  }
+  if (!chunks.length) push(body.textContent?.trim() ?? '')
   return { metadata, chunks }
+}
+
+export function waitForPageText(doc: Document, timeout = 600) {
+  const ready = () => (doc.body?.innerText ?? doc.body?.textContent ?? '').trim().length >= 200
+  if (ready()) return Promise.resolve()
+  return new Promise<void>(resolve => {
+    const finish = () => { observer.disconnect(); clearTimeout(timer); resolve() }
+    const observer = new MutationObserver(() => { if (ready()) finish() })
+    const timer = setTimeout(finish, timeout)
+    observer.observe(doc.documentElement, { childList: true, characterData: true, subtree: true })
+  })
 }
 
 export function extractSelection(doc: Document) {

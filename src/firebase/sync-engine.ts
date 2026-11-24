@@ -1,6 +1,6 @@
 import { collection, doc, getFirestore, onSnapshot, runTransaction } from 'firebase/firestore'
 import { z } from 'zod'
-import { openGrillDB, type Review } from '../storage/db'
+import { normalizeCard, openGrillDB, type Review } from '../storage/db'
 import { firebaseApp } from './config'
 import { firebaseAuth } from './auth'
 import { verifyAppCheck } from './app-check'
@@ -8,10 +8,12 @@ import { verifyAppCheck } from './app-check'
 const cardSchema = z.object({
   id: z.string(), documentId: z.string(), citationId: z.string(), cachedQuote: z.string(),
   front: z.string(), back: z.string(), updatedAt: z.iso.datetime(),
-  sm2: z.object({ interval: z.number(), repetition: z.number(), easeFactor: z.number(), nextReviewDate: z.iso.datetime() }),
+  createdAt: z.iso.datetime().optional(), archived: z.boolean().optional(),
 })
-const reviewSchema = z.object({ cardId: z.string(), reviewedAt: z.iso.datetime(), latencyMs: z.number(),
-  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]) })
+const reviewSchema = z.object({
+  cardId: z.string(), reviewedAt: z.iso.datetime(), latencyMs: z.number(),
+  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
+})
 
 export async function startSync(uid: string, signal: AbortSignal, onError: (error: Error) => void) {
   await verifyAppCheck()
@@ -22,6 +24,7 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
   const settings = local.transaction('settings', 'readwrite')
   const owner = await settings.store.get('deckOwner')
   if (owner && owner !== uid) throw new Error('This local deck is linked to a different Google account.')
+
   await settings.store.put(uid, 'deckOwner')
   await settings.done
   const db = getFirestore(firebaseApp())
@@ -63,7 +66,7 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
       let restored = false
       for (const change of snapshot.docChanges()) {
         if (!active() || change.type === 'removed') continue
-        const remote = cardSchema.parse(change.doc.data())
+        const remote = normalizeCard(cardSchema.parse(change.doc.data()))
         if (remote.id !== change.doc.id) throw new Error('Invalid cloud card identity.')
         const tx = local.transaction('cards', 'readwrite')
         const current = await tx.store.get(remote.id)
@@ -89,7 +92,11 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
     })().catch(onError)
   }, onError)
   const changed = (event: Event) => { void push((event as CustomEvent<string>).detail).catch(onError) }
+  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('grill-deck') : undefined
+  channel?.addEventListener('message', event => {
+    if (typeof event.data === 'string') void push(event.data).catch(onError)
+  }, { signal })
   window.addEventListener('grill-deck-change', changed, { signal })
-  signal.addEventListener('abort', () => { stopCards(); stopReviews() }, { once: true })
+  signal.addEventListener('abort', () => { stopCards(); stopReviews(); channel?.close() }, { once: true })
   await push()
 }

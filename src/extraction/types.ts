@@ -6,7 +6,8 @@ export interface Paper {
   doi?: string
   year?: string
   arxivId?: string
-  fileHash?: string
+  organization?: string
+  documentHash?: string
 }
 
 export interface ExtractedQuote {
@@ -17,6 +18,8 @@ export interface ExtractedQuote {
 export interface RawDocument {
   metadata: Paper
   chunks: ExtractedQuote[]
+  pdfUrl?: string
+  pdfBytes?: Blob
 }
 
 export interface GroundedCitation extends ExtractedQuote {
@@ -28,6 +31,7 @@ export interface GroundedCitation extends ExtractedQuote {
   doi?: string
   sourceUrl: string
   topics: string[]
+  textHash?: string
   createdAt: string
 }
 
