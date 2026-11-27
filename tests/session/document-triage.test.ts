@@ -5,11 +5,33 @@ import { extractPage, extractSelection } from '../../src/extraction/readability-
 import { extractPdf } from '../../src/extraction/pdf-worker-bridge'
 
 vi.mock('pdfjs-dist', () => ({
-  GlobalWorkerOptions: {}, getDocument: () => ({ destroy: vi.fn(), promise: Promise.resolve({
-    numPages: 2, getMetadata: async () => ({ info: { Author: 'A; B', CreationDate: '2023', DOI: '10.1234/abc' } }),
-    getPage: async (n: number) => ({ cleanup: vi.fn(), getTextContent: async () => ({ items: n === 1 ?
-      [{ type: 'marker' }, { str: 'Learning (ML) yields 90%.', transform: [0,0,0,0,10,10], width: 12, height: 10 }] : [] }) }),
-  }) }),
+  GlobalWorkerOptions: {},
+  getDocument: () => ({
+    destroy: vi.fn(),
+    promise: Promise.resolve({
+      numPages: 2,
+      getMetadata: async () => ({
+        info: { Author: 'A; B', CreationDate: '2023', DOI: '10.1234/abc' },
+      }),
+      getPage: async (n: number) => ({
+        cleanup: vi.fn(),
+        getTextContent: async () => ({
+          items:
+            n === 1
+              ? [
+                  { type: 'marker' },
+                  {
+                    str: 'Learning (ML) yields 90%.',
+                    transform: [0, 0, 0, 0, 10, 10],
+                    width: 12,
+                    height: 10,
+                  },
+                ]
+              : [],
+        }),
+      }),
+    }),
+  }),
 }))
 afterEach(() => vi.unstubAllGlobals())
 it('retains the immediate paragraph around a selected claim', () => {
@@ -42,14 +64,26 @@ it('scores remote and local PDF passages and keeps their original page locator',
   expect(file?.metadata.authors).toEqual(['A', 'B'])
   await expect(extractPdf(new Uint8Array(), '', '')).rejects.toThrow('PDF')
 })
-it.each([['<html>challenge', 200], ['abc', 200], [null, 200], [null, 403]] as const)(
-  'uses the visible document for inaccessible PDFs (%s, %i)', async (body, status) => {
-    setup().mockResolvedValue(new Response(body, { status }))
-    const dom = new DOMParser().parseFromString('<html><body>Model therefore improves.</body></html>', 'text/html')
-    const document = await extractRemotePdf('https://paper.test/p.pdf', async () => extractPage(dom, 'https://paper.test'))
-    expect(rankQuotes(document!.chunks)[0].score).toBe(1.5)
-  })
+it.each([
+  ['<html>challenge', 200],
+  ['abc', 200],
+  [null, 200],
+  [null, 403],
+] as const)('uses the visible document for inaccessible PDFs (%s, %i)', async (body, status) => {
+  setup().mockResolvedValue(new Response(body, { status }))
+  const dom = new DOMParser().parseFromString(
+    '<html><body>Model therefore improves.</body></html>',
+    'text/html',
+  )
+  const document = await extractRemotePdf('https://paper.test/p.pdf', async () =>
+    extractPage(dom, 'https://paper.test'),
+  )
+  expect(rankQuotes(document!.chunks)[0].score).toBe(1.5)
+})
 it('splits large excerpts into bounded contexts and ignores blank chunks', () => {
-  const ranked = rankQuotes([{ text: 'word '.repeat(601), locator: { page: 1 } }, { text: ' ', locator: {} }])
+  const ranked = rankQuotes([
+    { text: 'word '.repeat(601), locator: { page: 1 } },
+    { text: ' ', locator: {} },
+  ])
   expect(ranked.map(q => q.text.split(' ').length)).toEqual([200, 200, 201])
 })

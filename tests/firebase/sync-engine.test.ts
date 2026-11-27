@@ -3,24 +3,48 @@ import { startSync } from '../../src/firebase/sync-engine'
 import { type Card } from '../../src/storage/db'
 
 const sdk = vi.hoisted(() => ({ open: vi.fn(), listen: vi.fn(), transact: vi.fn() }))
-vi.mock('../../src/storage/db', async original => ({ ...await original<typeof import('../../src/storage/db')>(), openGrillDB: sdk.open }))
+vi.mock('../../src/storage/db', async original => ({
+  ...(await original<typeof import('../../src/storage/db')>()),
+  openGrillDB: sdk.open,
+}))
 vi.mock('../../src/firebase/app-check', () => ({ verifyAppCheck: vi.fn() }))
 vi.mock('../../src/firebase/config', () => ({ firebaseApp: vi.fn() }))
-vi.mock('../../src/firebase/auth', () => ({ firebaseAuth: () => ({ currentUser: { uid: 'reader' } }) }))
-vi.mock('firebase/firestore', () => ({ getFirestore: vi.fn(), collection: (_: unknown, ...path: string[]) => path.join('/'),
-  doc: (path: string, id: string) => path + '/' + id, onSnapshot: sdk.listen, runTransaction: sdk.transact }))
+vi.mock('../../src/firebase/auth', () => ({
+  firebaseAuth: () => ({ currentUser: { uid: 'reader' } }),
+}))
+vi.mock('firebase/firestore', () => ({
+  getFirestore: vi.fn(),
+  collection: (_: unknown, ...path: string[]) => path.join('/'),
+  doc: (path: string, id: string) => path + '/' + id,
+  onSnapshot: sdk.listen,
+  runTransaction: sdk.transact,
+}))
 
 it('resolves card conflicts by timestamp on push and pull and detaches snapshot listeners on sign-out', async () => {
   const early = '2026-01-01T00:00:00.000Z'
   const late = '2026-01-02T00:00:00.000Z'
-  const card: Card = { id: 'card', citationId: 'cite', documentId: 'paper', cachedQuote: 'Passage', front: 'Question', back: 'Answer',
-    createdAt: late, updatedAt: late, archived: false }
+  const card: Card = {
+    id: 'card',
+    citationId: 'cite',
+    documentId: 'paper',
+    cachedQuote: 'Passage',
+    front: 'Question',
+    back: 'Answer',
+    createdAt: late,
+    updatedAt: late,
+    archived: false,
+  }
   const localCard = { get: vi.fn().mockResolvedValue(card), put: vi.fn() }
   const owner = { get: vi.fn().mockResolvedValue(undefined), put: vi.fn() }
   const reviews = { iterate: () => [], index: () => ({ iterate: () => [] }) }
-  const db = { getAll: async () => [card], get: async () => card, transaction: (name: string) => ({
-    store: name === 'cards' ? localCard : name === 'settings' ? owner : reviews, done: Promise.resolve(),
-  }) }
+  const db = {
+    getAll: async () => [card],
+    get: async () => card,
+    transaction: (name: string) => ({
+      store: name === 'cards' ? localCard : name === 'settings' ? owner : reviews,
+      done: Promise.resolve(),
+    }),
+  }
   sdk.open.mockResolvedValue(db)
   const stop = vi.fn()
   sdk.listen.mockReturnValue(stop)
@@ -36,7 +60,11 @@ it('resolves card conflicts by timestamp on push and pull and detaches snapshot 
   await vi.waitFor(() => expect(sdk.transact).toHaveBeenCalledTimes(2))
   expect(tx.set).toHaveBeenCalledOnce()
   const pull = sdk.listen.mock.calls[0][1]
-  const snapshot = (updatedAt: string) => ({ docChanges: () => [{ type: 'modified', doc: { id: 'card', data: () => ({ ...card, updatedAt }) } }] })
+  const snapshot = (updatedAt: string) => ({
+    docChanges: () => [
+      { type: 'modified', doc: { id: 'card', data: () => ({ ...card, updatedAt }) } },
+    ],
+  })
   pull(snapshot(early))
   await vi.waitFor(() => expect(localCard.get).toHaveBeenCalledOnce())
   expect(localCard.put).not.toHaveBeenCalled()
@@ -47,5 +75,7 @@ it('resolves card conflicts by timestamp on push and pull and detaches snapshot 
   expect(stop).toHaveBeenCalledTimes(2)
   expect(error).not.toHaveBeenCalled()
   owner.get.mockResolvedValue('other-reader')
-  await expect(startSync('reader', new AbortController().signal, error)).rejects.toThrow('different Google account')
+  await expect(startSync('reader', new AbortController().signal, error)).rejects.toThrow(
+    'different Google account',
+  )
 })

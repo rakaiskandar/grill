@@ -13,39 +13,77 @@ it('reuses a committed document and citation when a tab reopens or switches frag
   const documentWrites = vi.fn(async (row: StoredDocument) => documents.set(row.sourceKey!, row))
   const citationWrites = vi.fn(async (row: GroundedCitation) => citations.set(row.id, row))
   const stores = {
-    documents: { index: () => ({ get: async (key: string) => documents.get(key) }), put: documentWrites },
-    citations: { index: () => ({ getAll: async (id: string) => [...citations.values()].filter(row => row.documentId === id) }),
-      put: citationWrites },
+    documents: {
+      index: () => ({ get: async (key: string) => documents.get(key) }),
+      put: documentWrites,
+    },
+    citations: {
+      index: () => ({
+        getAll: async (id: string) => [...citations.values()].filter(row => row.documentId === id),
+      }),
+      put: citationWrites,
+    },
   }
-  sdk.open.mockResolvedValue({ transaction: () => ({
-    objectStore: (name: keyof typeof stores) => stores[name], done: Promise.resolve(),
-  }) })
-  const page = { metadata: { id: 'first', title: 'Paper', authors: [], sourceUrl: 'https://paper.test/#one' },
-    chunks: [{ text: 'Protocol yields 90%.', locator: { page: 1 } }, { text: 'protocol  yields 90%.', locator: { page: 2 } }] }
+  sdk.open.mockResolvedValue({
+    transaction: () => ({
+      objectStore: (name: keyof typeof stores) => stores[name],
+      done: Promise.resolve(),
+    }),
+  })
+  const page = {
+    metadata: { id: 'first', title: 'Paper', authors: [], sourceUrl: 'https://paper.test/#one' },
+    chunks: [
+      { text: 'Protocol yields 90%.', locator: { page: 1 } },
+      { text: 'protocol  yields 90%.', locator: { page: 2 } },
+    ],
+  }
   const first = await ingest(page)
-  const second = await ingest({ ...page, metadata: { ...page.metadata, id: 'second', sourceUrl: 'https://paper.test/#two' } })
+  const second = await ingest({
+    ...page,
+    metadata: { ...page.metadata, id: 'second', sourceUrl: 'https://paper.test/#two' },
+  })
   expect(second).toEqual(first)
-  expect(documentWrites).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documentHash: expect.stringMatching(/^[a-f0-9]{64}$/) }))
-  expect(citationWrites).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    documentId: 'first', textHash: expect.stringMatching(/^[a-f0-9]{64}$/), locator: { page: 1 },
-  }))
+  expect(documentWrites).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ documentHash: expect.stringMatching(/^[a-f0-9]{64}$/) }),
+  )
+  expect(citationWrites).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      documentId: 'first',
+      textHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      locator: { page: 1 },
+    }),
+  )
 })
 
 it('caps and deduplicates legacy References passages and prefers the bounded capture for a repeated source', async () => {
   const base = { title: 'Paper', authors: [], chunks: [] }
   const legacy = { ...base, id: 'legacy', sourceUrl: 'https://paper.test/old' }
   const earlier = { ...base, id: 'earlier', sourceUrl: 'https://paper.test/current#old' }
-  const current = { ...base, id: 'current', sourceUrl: 'https://paper.test/current', sourceKey: 'bounded' }
+  const current = {
+    ...base,
+    id: 'current',
+    sourceUrl: 'https://paper.test/current',
+    sourceKey: 'bounded',
+  }
   const row = (doc: StoredDocument, text: string, paragraph: number) =>
     makeCitation(doc, { text, locator: { paragraph } }, [])
   const original = row(legacy, 'Protocol results.', 1)
   const currentQuote = row(current, 'Updated results.', 1)
   const documents = [legacy, earlier, current]
-  const citations = [original, row(legacy, 'protocol   results.', 2), row(earlier, 'Earlier results.', 1), currentQuote,
-    ...Array.from({ length: 1100 }, (_, i) => row(legacy, 'Passage ' + i, i + 3))]
-  sdk.open.mockResolvedValue({ transaction: () => ({
-    objectStore: (name: string) => ({ getAll: async () => name === 'documents' ? documents : citations }),
-  }) })
+  const citations = [
+    original,
+    row(legacy, 'protocol   results.', 2),
+    row(earlier, 'Earlier results.', 1),
+    currentQuote,
+    ...Array.from({ length: 1100 }, (_, i) => row(legacy, 'Passage ' + i, i + 3)),
+  ]
+  sdk.open.mockResolvedValue({
+    transaction: () => ({
+      objectStore: (name: string) => ({
+        getAll: async () => (name === 'documents' ? documents : citations),
+      }),
+    }),
+  })
 
   const entries = await loadReferences()
   expect(entries).toHaveLength(2)

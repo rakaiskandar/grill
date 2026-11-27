@@ -12,7 +12,11 @@ vi.mock('../../src/ai/hybrid-router', () => ({ infer: mocks.infer }))
 
 it('keeps the reader, topic matches, and synthesis scoped to the selected source', async () => {
   const article = (id: string, title: string, text: string): StoredDocument => ({
-    id, title, sourceUrl: 'https://paper.test/' + id, authors: [], chunks: [{ text, locator: { paragraph: 1 } }],
+    id,
+    title,
+    sourceUrl: 'https://paper.test/' + id,
+    authors: [],
+    chunks: [{ text, locator: { paragraph: 1 } }],
   })
   const first = article('first', 'Archived article', 'An earlier protocol.')
   const active = article('active', 'Current article', 'Current results and confidence intervals.')
@@ -21,10 +25,12 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
     makeCitation(active, active.chunks[0], ['current', 'intervals']),
   ]
   const getAllFromIndex = vi.fn(async (_store: string, _index: string, id: string) =>
-    citations.filter(citation => citation.documentId === id))
+    citations.filter(citation => citation.documentId === id),
+  )
   mocks.open.mockResolvedValue({ getAll: async () => [first, active], getAllFromIndex })
   mocks.infer.mockImplementation(async (request: ModelRequest<CrossQuoteSynthesisResponse>) =>
-    request.responseSchema.parse({ summary: 'Intervals [ 1 ].' }))
+    request.responseSchema.parse({ summary: 'Intervals [ 1 ].' }),
+  )
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
   document.body.append(container)
@@ -33,21 +39,35 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
   const passageList = () => container.querySelector('.passage-list')?.textContent
 
   try {
-    await act(async () => { root.render(<ResearchCitations documentId={active.id} loadingSource={false}/>) })
+    await act(async () => {
+      root.render(
+        <ResearchCitations
+          documentId={active.id}
+          loadingSource={false}
+        />,
+      )
+    })
     expect(readerTitle()).toBe(active.title)
     expect(passageList()).toContain(active.chunks[0].text)
     expect(passageList()).not.toContain(first.chunks[0].text)
     expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', active.id)
 
-    await act(async () => { container.querySelector<HTMLButtonElement>('.research-pane .primary')!.click() })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.research-pane .primary')!.click()
+    })
     expect(mocks.infer.mock.calls[0][0].text).toContain(active.chunks[0].text)
     expect(mocks.infer.mock.calls[0][0].text).not.toContain(first.chunks[0].text)
-    await act(async () => { container.querySelector<HTMLButtonElement>('.synthesis .chip')!.click() })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.synthesis .chip')!.click()
+    })
     expect(container.querySelector('.active-passage')?.textContent).toBe(active.chunks[0].text)
 
     const query = container.querySelector<HTMLInputElement>('input[type="search"]')!
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(query, 'protocol')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        query,
+        'protocol',
+      )
       query.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(readerTitle()).toBe(active.title)
@@ -63,7 +83,9 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
     expect(container.querySelector('.synthesis')).toBeNull()
     expect(getAllFromIndex).toHaveBeenLastCalledWith('citations', 'documentId', first.id)
   } finally {
-    await act(async () => { root.unmount() })
+    await act(async () => {
+      root.unmount()
+    })
     container.remove()
     vi.unstubAllGlobals()
   }
