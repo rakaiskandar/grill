@@ -155,6 +155,72 @@ Editor drafts carry the card ID and original field values. Dirty drafts require 
 
 IndexedDB version 3 removes the due-date index and migrates existing cards to `createdAt` and `archived` fields. Existing review rows remain available to the legacy sync service as historical records. The card contains `id`, `documentId`, `citationId`, `front`, `back`, `cachedQuote`, `createdAt`, and `archived`, plus the existing sync update timestamp. The miss handler saves the card and citation atomically using the original question and grounded explanation. This uses the verdict response directly, so the save needs no additional inference. Deck writes are transactional, and existing opt-in sync reads both legacy and v2 card rows.
 
+### Proposed local-first backup refinement
+
+**Status: Draft for review, 2026-11-27.** The local-first direction was accepted in discussion. The technical changes below are proposed and do not replace the current implementation specification until reviewed. This refinement precedes UI redesign; no runtime behavior or interface changes are included in this documentation update.
+
+#### Problem and product boundary
+
+Current Firestore sync transfers cards and review history, but does not transfer their citation records or captured documents. A restored card can retain its cached quote while losing its full title, authors, source URL and passage locator. Local storage is also the only copy of the captured library. The immediate problem is incomplete recovery of saved learning material.
+
+IndexedDB remains the primary store. Creating cards, editing or archiving them, reviewing saved material and reading downloaded sources must work without signing in or reaching Firebase. This does not promise offline cloud inference: Deep Dive still requires its existing cloud request, and Nano still requires browser capability and model availability. Firestore provides optional backup and synchronization. A failed or disabled backup must never turn a successful local save into a failure.
+
+#### Data ownership and backup scope
+
+| Data | Local ownership | Proposed cloud scope |
+| :--- | :--- | :--- |
+| Cards and review history | Persist locally before showing success | Existing opt-in deck sync |
+| Citations referenced by active or archived cards | Preserve the exact quote and bibliographic anchor | Include with deck sync in the first increment |
+| Source metadata | Keep full local captures in `documents` | Back up context for synced cards first; broader library metadata requires a separate opt-in |
+| All captured passages, glossaries and document bodies | Remain in IndexedDB | Deferred; do not bulk-upload during sign-in |
+| Original PDF bytes and rendered page images | Remain local; render caches can be discarded | Deferred; no Cloud Storage integration in this increment |
+| Deep Dive answers and active Socratic sessions | Keep current in-memory behavior | Persistent saved explanations and session history are deferred |
+| Permissions, inference consent and device settings | Remain device-local | Never infer them from another device's settings |
+
+The first increment has one goal: a restored card has the same available source evidence as its backed-up counterpart. It does not promise restoration of a full source reader or the complete References library. Source metadata alone is not a captured document.
+
+#### First increment: recover cards with their evidence
+
+Extend the existing user-owned collections with `users/{uid}/citations/{citationId}` and `users/{uid}/sources/{documentId}`. Keep existing card, citation and capture IDs so restored cards resolve their original anchors. A source record uses an allowlist of `id`, `title`, `authors`, `sourceUrl`, `doi`, `year`, `organization` and `documentHash`, plus its cloud schema version. Exclude `sourceKey`, which embeds a capture URL, along with `chunks`, `pdfUrl`, `pdfBytes`, temporary attachment data and device-local launch information. Keep full citation text, locator, topics, citation key and bibliographic fields in the citation record. A later capture at the same URL remains a distinct version; never replace an older card's quote with the newest source text.
+
+Record a cloud schema version and validate incoming and outgoing projections, including field types and encoded size. Remove undefined optional fields before serialization. Do not upload `file:` URLs or local file paths; preserve usable bibliographic fields and page locators, and restore an unavailable original link honestly. Do not modify the local citation when preparing this cloud projection. Skip oversized or malformed backup records with a visible backup error while preserving the local data.
+
+Use an idempotent Firestore transaction to publish a new card with its available citation and source projection. Read and validate existing immutable anchors before creating missing ones; reuse matching records and reject conflicting evidence under the same ID. Keep the existing card timestamp conflict policy for this increment, including its limitation when device clocks disagree. Review history remains append-only with persistent sync IDs. A successful publication means the card and all available anchors committed; starting the request is not success.
+
+For incoming changes, fetch missing anchors for the affected card, validate them and commit the card and citation to IndexedDB together. Notify Deck only after the local transaction completes. Read source projections as context, but do not manufacture `documents` rows with empty chunks or imply that original PDF bytes were restored. The restored citation must remain sufficient for Deck's source details and grounded exports without a publisher request. Do not automatically fetch the original URL during restoration.
+
+Legacy cloud cards without anchors remain readable using their cached quotes and report incomplete source details. Backfill anchors when they are available on the linked device; do not invent missing metadata or block an otherwise valid legacy card forever. Keep an incomplete legacy card on its compatible record version until its evidence can be recovered. A new schema-versioned card without its required anchor is incomplete and must not replace a locally complete card. Missing source metadata is permitted when the citation has survived local reference deletion; the citation itself remains the preserved evidence.
+
+Local persistence also records pending backup work in a durable outbox in the same transaction as each affected card mutation. Queue only work eligible for the linked account's enabled backup scope. A first-time enablement backfills existing cards and their available anchors. Remove an outbox entry only after the matching local revision is acknowledged by Firestore; an older acknowledgement must not clear a newer edit. Coalesce repeated edits to a card and retry pending work on workspace startup, reconnection or an explicit retry, with bounded backoff while the document is open. Never recreate pending writes merely because a remote card was restored.
+
+Plan an additive IndexedDB migration from version 3 for the outbox. Existing cards, citations, captures and historical reviews must survive unchanged. Migration itself grants no upload consent. Keep the current one-local-deck/one-account restriction, include the owner UID in pending work, and never upload one account's queue under another account. Sign-out stops listeners and uploads; it preserves local material and pending work for its existing owner. Sync continues to run in extension documents, with no background service-worker state machine.
+
+#### Consent, deletion and status
+
+Explain beside the existing opt-in sync action that backup includes cards, their supporting quotations, bibliographic details and review history. Signing in for an existing feature must not silently enable whole-library or PDF upload. Existing users must see the expanded scope before new citation and source collections are uploaded. Inference consent remains separate from storage consent.
+
+Keep local save and backup status independent. Local success follows the IndexedDB commit. Eligible unsent data is pending; a matching server acknowledgement is backed up; failures retain pending data and permit retry. Signing out or disabling backup pauses uploads without deleting local data. These are behavior and wording requirements for the existing sync control; visual redesign is deferred.
+
+The current Delete reference action stays local: remove its captures and unreferenced passages while retaining saved cards and their citation anchors. Do not interpret this action as a Firestore delete. Cloud source projections must not recreate locally deleted reference rows. Archived cards retain their backed-up evidence. Delete everywhere, account erasure, cloud retention cleanup and their deletion-marker protocol require a separate design before release of those actions; do not expose a global delete that can be undone by an older device's queued writes.
+
+Scope new Firestore rules to the authenticated UID, validate allowed fields and sizes, and enforce the versioned card-to-citation contract. Keep legacy reads compatible and reject changes to immutable citation evidence. Continue App Check verification and require its service-side enforcement for production. Do not add a wildcard rule granting access to every collection under a user.
+
+#### Later increments and alternatives
+
+1. **Optional library metadata backup:** restore the source list even for sources without saved cards. Separate cloud-only metadata from downloaded captures and show which sources need recapture. This needs an explicit opt-in and a local dismissal policy so deleting a local reference does not cause immediate reappearance. Keep it outside the first increment.
+2. **Local storage controls:** measure usage and offer removal of downloaded PDF bytes independently from deleting references or cards. Make the possible loss of offline original-page access clear before removal. Preserve saved-card citations. These controls belong in the later UI work.
+3. **Optional document backup:** evaluate full passages and original PDFs separately, including consent, storage costs, deletion and restoration. Sending a PDF to an inference request does not authorize permanent backup. Saved Deep Dive results likewise need a separate capture/evidence/model-version contract.
+
+A cloud-primary design would make sign-in and connectivity part of core workflows. It is outside this product direction. Removing IndexedDB while retaining only an in-memory cloud cache would lose durable offline work across restarts. Keeping deck sync unchanged is simpler, but leaves restored cards without their complete available evidence. Whole-library synchronization in the first increment would add upload scope and deletion behavior before card recovery is reliable.
+
+#### Implementation boundaries and acceptance
+
+The first increment would change `src/storage/db.ts` for the additive migration, outbox and shared card-write transaction support; `src/session/socratic-fsm.ts` for atomic pending-work creation on missed answers; and `src/firebase/sync-engine.ts` for versioned evidence publication, restoration and acknowledgement. Put serialization and schema checks in a proposed `src/firebase/sync-records.ts` module. Update `src/components/DeckSync.tsx` only for the required scope disclosure, enablement and separate backup status. Extend `firestore.rules` with narrowly scoped evidence rules. Keep `src/storage/library.ts` local deletion semantics unchanged. No dependency or PDF upload service is proposed.
+
+Extend `tests/firebase/sync-engine.test.ts` and `tests/session/socratic-fsm.test.ts`; add proposed `tests/firebase/sync-records.test.ts` and `tests/storage/sync-outbox.test.ts`. Existing Deck, export and reference deletion tests remain regressions. Exercise Firestore rules against the Firebase emulator before production; choose and document a rule-test harness in the implementation plan rather than treating SDK mocks as evidence that rules work. Update this specification and the sitemap when the draft is reviewed.
+
+Acceptance requires: unsigned-in and offline card saves; recovery after closing and reopening with pending work; a fresh-device card restore with the original available quote and locator; legacy cards with missing evidence; a citation retained after local reference deletion; malformed and oversized remote records; local-file path redaction; old acknowledgements racing with newer edits; duplicate retries; sign-out during upload; account mismatch; rejected cross-user access; and local reference deletion remaining deleted on that device. Verify that no unreferenced full-text corpus or PDF bytes are uploaded. Run the existing build, test and lint pipeline, then manually test two Chrome profiles, reconnect behavior and live emulator rules. SDK mocks alone do not establish end-to-end recovery.
+
 ### File tree
 
 ```text
