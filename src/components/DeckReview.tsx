@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   ArrowDownToLine,
@@ -12,6 +12,15 @@ import { editCard, openGrillDB } from '../storage/db'
 import { locator } from '../storage/library'
 import { exportMarkdown } from '../storage/export-markdown'
 import type { ExportRow } from '../storage/export-fields'
+import { formatPassage } from '../extraction/passage-text'
+
+type CardDraft = {
+  cardId: string
+  front: string
+  back: string
+  originalFront: string
+  originalBack: string
+}
 
 async function loadDeck(): Promise<ExportRow[]> {
   const db = await openGrillDB()
@@ -64,27 +73,33 @@ export function DeckReview() {
   const [archived, setArchived] = useState(false)
   const [selected, setSelected] = useState('')
   const [flipped, setFlipped] = useState(false)
-  const [draft, setDraft] = useState<{ front: string; back: string }>()
+  const [draft, setDraft] = useState<CardDraft>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+  const saving = useRef(false)
+  const refreshVersion = useRef(0)
   const filtered =
     rows?.filter(
       ({ card }) => card.archived === archived && (!source || source === card.documentId),
     ) ?? []
-  const entry = filtered.find(({ card }) => card.id === selected) ?? filtered[0]
+  const entry = draft
+    ? rows?.find(({ card }) => card.id === draft.cardId)
+    : (filtered.find(({ card }) => card.id === selected) ?? filtered[0])
+  const dirty =
+    !!draft && (draft.front !== draft.originalFront || draft.back !== draft.originalBack)
   const sources = new Map(rows?.map(({ citation, card }) => [card.documentId, citation.paperTitle]))
 
   useEffect(() => {
     let active = true
-    let sequence = 0
     const refresh = () => {
-      const request = ++sequence
+      const request = ++refreshVersion.current
       void loadDeck()
         .then(cards => {
-          if (active && sequence === request) setRows(cards)
+          if (active && refreshVersion.current === request) setRows(cards)
         })
         .catch(e => {
-          if (active && sequence === request) setError(String(e))
+          if (active && refreshVersion.current === request) setError(String(e))
         })
     }
     const channel = new BroadcastChannel('grill-deck')
@@ -107,6 +122,7 @@ export function DeckReview() {
       if (
         !entry ||
         draft ||
+        busy ||
         event.code !== 'Space' ||
         event.repeat ||
         event.altKey ||
@@ -122,24 +138,50 @@ export function DeckReview() {
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [entry, draft])
+  }, [entry, draft, busy])
 
+  function canLeave() {
+    return !saving.current && (!dirty || window.confirm('Discard unsaved changes to this card?'))
+  }
   function select(id: string) {
     setSelected(id)
     setFlipped(false)
     setDraft(undefined)
+    setError('')
+    setStatus('')
   }
 
   async function update(patch: Parameters<typeof editCard>[1]) {
-    if (!entry) return
+    if (!entry || saving.current) return
+    if (
+      (patch.front !== undefined && !patch.front.trim()) ||
+      (patch.back !== undefined && !patch.back.trim())
+    ) {
+      setError('Question and answer cannot be blank.')
+      return
+    }
+    saving.current = true
     setError('')
+    setStatus('')
     setBusy(true)
     try {
-      await editCard(entry.card.id, patch)
+      const card = await editCard(draft?.cardId ?? entry.card.id, patch)
+      ++refreshVersion.current
+      setRows(current => current?.map(row => (row.card.id === card.id ? { ...row, card } : row)))
+      setSelected(card.id)
       setDraft(undefined)
+      setFlipped(false)
+      setStatus(
+        patch.archived === undefined
+          ? 'Changes saved.'
+          : patch.archived
+            ? 'Card archived.'
+            : 'Card restored.',
+      )
     } catch (e) {
-      setError(String(e))
+      setError(e instanceof Error ? e.message : String(e))
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
@@ -156,9 +198,12 @@ export function DeckReview() {
           Source document
           <select
             value={source}
+            disabled={busy}
             onChange={e => {
-              setSource(e.target.value)
-              select('')
+              if (canLeave()) {
+                setSource(e.target.value)
+                select('')
+              }
             }}
           >
             <option value="">All sources</option>
@@ -177,8 +222,10 @@ export function DeckReview() {
           aria-label="Card status"
         >
           <button
+            disabled={busy}
             aria-pressed={!archived}
             onClick={() => {
+              if (!archived || !canLeave()) return
               setArchived(false)
               select('')
             }}
@@ -186,8 +233,10 @@ export function DeckReview() {
             Active
           </button>
           <button
+            disabled={busy}
             aria-pressed={archived}
             onClick={() => {
+              if (archived || !canLeave()) return
               setArchived(true)
               select('')
             }}
@@ -199,8 +248,11 @@ export function DeckReview() {
           {filtered.map(({ card, citation }) => (
             <li key={card.id}>
               <button
+                disabled={busy}
                 aria-pressed={entry?.card.id === card.id}
-                onClick={() => select(card.id)}
+                onClick={() => {
+                  if (entry?.card.id !== card.id && canLeave()) select(card.id)
+                }}
               >
                 <strong>{card.front}</strong>
                 <span>{citation.paperTitle}</span>
@@ -219,7 +271,10 @@ export function DeckReview() {
       </aside>
       <section className="surface pane detail-pane">
         <header className="pane-header">
-          <h2>Flashcard</h2>
+          <div>
+            <span className="eyebrow">YOUR DECK</span>
+            <h2>{draft ? 'Edit flashcard' : 'Flashcard'}</h2>
+          </div>
           <div className="actions">
             {(['tsv', 'md'] as const).map(format => (
               <button
@@ -235,64 +290,132 @@ export function DeckReview() {
         </header>
         {entry ? (
           <>
+            <div className="deck-card-meta">
+              <span className="pill">{entry.card.archived ? 'Archived' : 'Active'}</span>
+              <span className="meta deck-source-title">{entry.citation.paperTitle}</span>
+              {filtered.some(row => row.card.id === entry.card.id) && (
+                <span className="meta deck-position">
+                  {filtered.findIndex(row => row.card.id === entry.card.id) + 1} of{' '}
+                  {filtered.length}
+                </span>
+              )}
+            </div>
             {draft ? (
               <form
-                className="flashcard"
+                className="card-editor"
+                aria-label="Edit flashcard"
                 onSubmit={e => {
                   e.preventDefault()
                   void update({ front: draft.front.trim(), back: draft.back.trim() })
                 }}
               >
+                <p className="meta">
+                  Edit the question and answer. The original source quote stays unchanged.
+                </p>
                 <label>
                   Question
                   <textarea
                     required
-                    rows={3}
+                    autoFocus
+                    rows={4}
                     value={draft.front}
-                    onChange={e => setDraft({ ...draft, front: e.target.value })}
+                    disabled={busy}
+                    onChange={e =>
+                      setDraft(current => current && { ...current, front: e.target.value })
+                    }
                   />
                 </label>
                 <label>
-                  Grounded Answer
+                  Grounded answer
                   <textarea
                     required
-                    rows={5}
+                    rows={8}
                     value={draft.back}
-                    onChange={e => setDraft({ ...draft, back: e.target.value })}
+                    disabled={busy}
+                    onChange={e =>
+                      setDraft(current => current && { ...current, back: e.target.value })
+                    }
                   />
                 </label>
-                <div className="actions">
-                  <button
-                    className="primary"
-                    disabled={busy || !draft.front.trim() || !draft.back.trim()}
-                  >
-                    Save changes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraft(undefined)}
-                  >
-                    Cancel
-                  </button>
+                <div className="editor-actions">
+                  <span className="meta">
+                    {busy ? 'Saving to your deck…' : dirty ? 'Unsaved changes' : 'No changes yet'}
+                  </span>
+                  <div className="actions">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setDraft(undefined)
+                        setError('')
+                      }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      className="primary"
+                      type="submit"
+                      disabled={busy || !dirty || !draft.front.trim() || !draft.back.trim()}
+                    >
+                      {busy ? 'Saving…' : 'Save changes'}
+                    </button>
+                  </div>
                 </div>
               </form>
             ) : (
-              <div
-                className="flashcard"
-                key={entry.card.id}
-              >
-                <span className="eyebrow">{flipped ? 'GROUNDED ANSWER' : 'QUESTION'}</span>
-                <p className="flashcard-text">{flipped ? entry.card.back : entry.card.front}</p>
-                <button onClick={() => setFlipped(value => !value)}>
-                  <RotateCcw size={15} /> Flip card <kbd>Space</kbd>
-                </button>
-              </div>
+              <>
+                <div
+                  className={'flashcard' + (flipped ? ' flashcard-answer' : '')}
+                  key={entry.card.id}
+                >
+                  <span className="eyebrow">{flipped ? 'GROUNDED ANSWER' : 'QUESTION'}</span>
+                  <p className="flashcard-text">{flipped ? entry.card.back : entry.card.front}</p>
+                </div>
+                <div className="deck-card-actions">
+                  <button
+                    disabled={busy}
+                    onClick={() => setFlipped(value => !value)}
+                  >
+                    <RotateCcw size={15} />
+                    {flipped ? 'Show question' : 'Show answer'} <kbd>Space</kbd>
+                  </button>
+                  <div className="actions">
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setSelected(entry.card.id)
+                        setError('')
+                        setStatus('')
+                        setDraft({
+                          cardId: entry.card.id,
+                          front: entry.card.front,
+                          back: entry.card.back,
+                          originalFront: entry.card.front,
+                          originalBack: entry.card.back,
+                        })
+                      }}
+                    >
+                      <Pencil size={15} /> Edit card
+                    </button>
+                    <button
+                      disabled={busy}
+                      onClick={() => void update({ archived: !entry.card.archived })}
+                    >
+                      <Archive size={15} />
+                      {entry.card.archived ? 'Restore card' : 'Archive card'}
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
-            <div className="source-detail">
-              <span className="eyebrow">
-                <BookOpen size={14} /> SOURCE QUOTE
-              </span>
-              <blockquote>{entry.citation.text}</blockquote>
+            <details
+              className="source-detail deck-evidence"
+              key={entry.card.id}
+            >
+              <summary>
+                <BookOpen size={14} /> Original source
+              </summary>
+              <blockquote>{formatPassage(entry.citation.text)}</blockquote>
               <p className="meta">{locator(entry.citation)}</p>
               {entry.citation.sourceUrl && (
                 <a
@@ -303,29 +426,41 @@ export function DeckReview() {
                   {entry.citation.paperTitle} <ArrowUpRight size={14} />
                 </a>
               )}
-            </div>
-            <div className="actions">
-              <button
-                disabled={busy || !!draft}
-                onClick={() => setDraft({ front: entry.card.front, back: entry.card.back })}
-              >
-                <Pencil size={15} /> Edit card
-              </button>
-              <button
-                disabled={busy || !!draft}
-                onClick={() => void update({ archived: !entry.card.archived })}
-              >
-                <Archive size={15} />
-                {entry.card.archived ? 'Restore card' : 'Archive card'}
-              </button>
-            </div>
+            </details>
           </>
         ) : (
           <div className="flashcard text-center">
-            <p className="text-base">There is no flashcard</p>
+            <h3>
+              {draft
+                ? 'This card is no longer available'
+                : rows
+                  ? 'No cards in this view'
+                  : 'Loading your deck…'}
+            </h3>
+            <p className="meta">
+              {draft
+                ? 'Your draft was not saved into another card.'
+                : 'Cards saved from Grill appear here. Try another source or card status.'}
+            </p>
+            {draft && (
+              <button
+                disabled={busy}
+                onClick={() => setDraft(undefined)}
+              >
+                Cancel edit
+              </button>
+            )}
           </div>
         )}
         {error && <p role="alert">{error}</p>}
+        {status && (
+          <p
+            role="status"
+            className="toast"
+          >
+            {status}
+          </p>
+        )}
       </section>
     </div>
   )

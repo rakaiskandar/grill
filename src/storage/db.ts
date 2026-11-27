@@ -104,10 +104,19 @@ export async function editCard(
   id: string,
   patch: Partial<Pick<Card, 'front' | 'back' | 'archived'>>,
 ) {
+  const clean = { ...patch }
+  for (const field of ['front', 'back'] as const) {
+    if (clean[field] !== undefined) {
+      clean[field] = clean[field].trim()
+      if (!clean[field]) throw new Error('Question and answer cannot be blank.')
+    }
+  }
   const tx = (await openGrillDB()).transaction('cards', 'readwrite')
   const card = await tx.store.get(id)
   if (!card) throw new Error('This card is unavailable.')
   const updatedAt = new Date(Math.max(Date.now(), Date.parse(card.updatedAt) + 1)).toISOString()
-  await Promise.all([tx.store.put({ ...card, ...patch, updatedAt }), tx.done])
+  const updated = { ...card, ...clean, updatedAt }
+  await Promise.all([tx.store.put(updated), tx.done])
   notifyDeckChange(id)
+  return updated
 }

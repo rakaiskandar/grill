@@ -76,6 +76,10 @@ Verify coverage of a low-numeric contribution and limitation alongside numeric-h
 
 ### Card storage and compatibility
 
+The Deck workspace uses a bounded-width card list and a reading pane with a card count, source title, clear question/answer labels, and nearby Flip/Edit/Archive controls. Long question text wraps in the list. The answer uses a smaller reading size than the question, preserving paragraph breaks. Original source evidence is in a collapsible section. On narrow screens the panes stack and editor fields stay full width with visible save/cancel controls.
+
+Editor drafts carry the card ID and original field values. Dirty drafts require a discard confirmation before switching cards or filters. Cancel restores the saved view; failed saves retain draft text. Freeze navigation, form fields and cancel while saving, guard duplicate submissions, reject blank trimmed fields, and show success only after persistence completes. `editCard` returns the committed card so the view and export update directly without waiting for a broadcast. Invalidate older in-flight refreshes after a write. Keep drafts intact on focus refresh and report if the edited card is no longer available rather than saving into a different card. No schema migration or dependency is required. Changes cover `src/components/DeckReview.tsx`, `src/storage/db.ts`, `src/shared/theme.css`, `tests/workspace/deck-review.test.tsx`, and `tests/storage/card-edit.test.ts`.
+
 IndexedDB version 3 removes the due-date index and migrates existing cards to `createdAt` and `archived` fields. Existing review rows remain available to the legacy sync service as historical records. The card contains `id`, `documentId`, `citationId`, `front`, `back`, `cachedQuote`, `createdAt`, and `archived`, plus the existing sync update timestamp. The miss handler saves the card and citation atomically using the original question and grounded explanation. This uses the verdict response directly, so the save needs no additional inference. Deck writes are transactional, and existing opt-in sync reads both legacy and v2 card rows.
 
 ### File tree
