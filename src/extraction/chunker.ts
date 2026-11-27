@@ -9,7 +9,10 @@ export function normalizeText(text: string) {
 }
 
 export async function hashText(text: string) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalizeText(text)))
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(normalizeText(text)),
+  )
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
@@ -36,16 +39,22 @@ export function chunkParagraphs(blocks: readonly ExtractedQuote[]) {
     if (chunks.length === MAX_CHUNKS_PER_DOC) break
     const words = [...block.text.matchAll(/\S+/g)]
     if (!words.length) continue
-    if (locator.page !== block.locator.page || locator.section !== block.locator.section ||
-      (count >= MIN_WORDS && count + words.length > MAX_WORDS)) flush()
+    if (
+      locator.page !== block.locator.page ||
+      locator.section !== block.locator.section ||
+      (count >= MIN_WORDS && count + words.length > MAX_WORDS)
+    )
+      flush()
     let cursor = 0
     while (cursor < words.length && chunks.length < MAX_CHUNKS_PER_DOC) {
       if (!count) locator = block.locator
       const remaining = words.length - cursor
       const capacity = MAX_WORDS - count
       // Divide long blocks evenly so a small tail can join the following paragraph.
-      const take = remaining > capacity && count === 0 ? Math.ceil(remaining / Math.ceil(remaining / MAX_WORDS))
-        : Math.min(remaining, capacity)
+      const take =
+        remaining > capacity && count === 0
+          ? Math.ceil(remaining / Math.ceil(remaining / MAX_WORDS))
+          : Math.min(remaining, capacity)
       const next = cursor + take
       pieces.push(block.text.slice(words[cursor].index, words[next]?.index).trimEnd())
       count += take

@@ -3,14 +3,21 @@ import { ingest } from '../storage/library'
 import { canRead, captureSource, sendToPage, sourceFromTab, type TabSource } from './active-source'
 import { randomId } from './id'
 
-interface ReaderLaunch { token: string; source: TabSource; documentId?: string }
+interface ReaderLaunch {
+  token: string
+  source: TabSource
+  documentId?: string
+}
 const readerKey = (tabId: number) => 'grill-reader-' + tabId
 
 export async function launchGrill(source: TabSource, savedDocumentId?: string) {
-  if (!await canRead(source)) throw new Error('Enable file URL access in Chrome extension settings to grill this PDF.')
-  const type = source.url.startsWith('file:') ? null : await sendToPage<string>(source, 'GET_CONTENT_TYPE')
+  if (!(await canRead(source)))
+    throw new Error('Enable file URL access in Chrome extension settings to grill this PDF.')
+  const type = source.url.startsWith('file:')
+    ? null
+    : await sendToPage<string>(source, 'GET_CONTENT_TYPE')
   const webpage = !!type && type !== 'application/pdf'
-  if (webpage && await sendToPage<boolean>(source, 'OPEN_OVERLAY')) return
+  if (webpage && (await sendToPage<boolean>(source, 'OPEN_OVERLAY'))) return
 
   let documentId = savedDocumentId
   if (webpage && !documentId) documentId = (await ingest(await captureSource(source))).documentId
@@ -44,11 +51,16 @@ function waitForSource(tabId: number): Promise<chrome.tabs.Tab> {
       stop()
       resolve(tab)
     }
-    const fail = (error: unknown) => { stop(); reject(error) }
+    const fail = (error: unknown) => {
+      stop()
+      reject(error)
+    }
     const updated = (id: number, _change: chrome.tabs.OnUpdatedInfo, tab: chrome.tabs.Tab) => {
       if (id === tabId) done(tab)
     }
-    const removed = (id: number) => { if (id === tabId) fail(new Error('The source tab was closed.')) }
+    const removed = (id: number) => {
+      if (id === tabId) fail(new Error('The source tab was closed.'))
+    }
     const timer = setTimeout(() => fail(new Error('The source tab is still loading.')), 15000)
     chrome.tabs.onUpdated.addListener(updated)
     chrome.tabs.onRemoved.addListener(removed)
@@ -58,9 +70,10 @@ function waitForSource(tabId: number): Promise<chrome.tabs.Tab> {
 
 export async function grillOnSource(paper: Paper) {
   const address = (url?: string) => url?.split('#', 1)[0]
-  const matches = (await chrome.tabs.query({ currentWindow: true }))
-    .find(tab => address(tab.pendingUrl || tab.url) === address(paper.sourceUrl))
-  const tab = matches ?? await chrome.tabs.create({ url: paper.sourceUrl, active: false })
+  const matches = (await chrome.tabs.query({ currentWindow: true })).find(
+    tab => address(tab.pendingUrl || tab.url) === address(paper.sourceUrl),
+  )
+  const tab = matches ?? (await chrome.tabs.create({ url: paper.sourceUrl, active: false }))
   if (tab.id === undefined) throw new Error('The source tab could not be opened.')
   const source = sourceFromTab(await waitForSource(tab.id))
   if (!source) throw new Error('Grill could not read the original source tab.')

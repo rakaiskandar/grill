@@ -10,9 +10,12 @@ export class SocraticSession {
   private saving = false
   private readonly cardId = crypto.randomUUID()
 
-  constructor(readonly citation: GroundedCitation, private readonly originalQuestion: string,
+  constructor(
+    readonly citation: GroundedCitation,
+    private readonly originalQuestion: string,
     private readonly changed: (state: SessionState) => void,
-    private readonly generate: typeof infer = infer) {
+    private readonly generate: typeof infer = infer,
+  ) {
     this.state = { phase: 'questioning', question: originalQuestion, turns: [], probes: 0 }
   }
 
@@ -22,7 +25,9 @@ export class SocraticSession {
   }
 
   // Invalidate pending evaluations when the reader leaves or marks the claim understood.
-  cancel() { this.version++ }
+  cancel() {
+    this.version++
+  }
 
   markUnderstood() {
     this.cancel()
@@ -50,7 +55,12 @@ export class SocraticSession {
       const question = result.probe_question.trim().split(/\s+/).slice(0, 25).join(' ')
       this.set({ ...prior, turns, phase: 'probing', question, probes: prior.probes + 1 })
     } else {
-      this.set({ ...prior, turns, phase: 'missed', explanation: result.grounded_explanation ?? this.citation.text })
+      this.set({
+        ...prior,
+        turns,
+        phase: 'missed',
+        explanation: result.grounded_explanation ?? this.citation.text,
+      })
       await this.saveFailure()
     }
   }
@@ -60,14 +70,24 @@ export class SocraticSession {
     const version = this.version
     const now = new Date().toISOString()
     const card: Card = {
-      id: this.cardId, documentId: this.citation.documentId, citationId: this.citation.id,
-      front: this.originalQuestion, back: this.state.explanation ?? this.citation.text,
-      cachedQuote: this.citation.text, createdAt: now, updatedAt: now, archived: false,
+      id: this.cardId,
+      documentId: this.citation.documentId,
+      citationId: this.citation.id,
+      front: this.originalQuestion,
+      back: this.state.explanation ?? this.citation.text,
+      cachedQuote: this.citation.text,
+      createdAt: now,
+      updatedAt: now,
+      archived: false,
     }
     this.saving = true
     try {
       const tx = (await openGrillDB()).transaction(['cards', 'citations'], 'readwrite')
-      await Promise.all([tx.objectStore('citations').put(this.citation), tx.objectStore('cards').put(card), tx.done])
+      await Promise.all([
+        tx.objectStore('citations').put(this.citation),
+        tx.objectStore('cards').put(card),
+        tx.done,
+      ])
       // Notify listeners and show success only after the transaction commits.
       notifyDeckChange(card.id)
       if (this.version === version) this.set({ ...this.state, phase: 'cardGenerated' })

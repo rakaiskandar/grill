@@ -10,16 +10,19 @@ export function appCheck() {
   if (debug) Object.assign(globalThis, { FIREBASE_APPCHECK_DEBUG_TOKEN: debug === 'true' || debug })
   instance = initializeAppCheck(firebaseApp(), {
     isTokenAutoRefreshEnabled: true,
-    provider: new CustomProvider({ async getToken() {
-      const endpoint = import.meta.env.VITE_FIREBASE_APPCHECK_ENDPOINT
-      if (!endpoint || new URL(endpoint).protocol !== 'https:') throw new Error('Configure a production App Check provider.')
-      const response = await fetch(endpoint, { method: 'POST', credentials: 'include' })
-      if (!response.ok) throw new Error('App Check attestation failed.')
-      const { token, expireTimeMillis } = await response.json()
-      if (!token || !Number.isFinite(expireTimeMillis) || expireTimeMillis <= Date.now())
-        throw new Error('Invalid App Check token.')
-      return { token, expireTimeMillis }
-    } }),
+    provider: new CustomProvider({
+      async getToken() {
+        const endpoint = import.meta.env.VITE_FIREBASE_APPCHECK_ENDPOINT
+        if (!endpoint || new URL(endpoint).protocol !== 'https:')
+          throw new Error('Configure a production App Check provider.')
+        const response = await fetch(endpoint, { method: 'POST', credentials: 'include' })
+        if (!response.ok) throw new Error('App Check attestation failed.')
+        const { token, expireTimeMillis } = await response.json()
+        if (!token || !Number.isFinite(expireTimeMillis) || expireTimeMillis <= Date.now())
+          throw new Error('Invalid App Check token.')
+        return { token, expireTimeMillis }
+      },
+    }),
   })
   return instance
 }

@@ -11,12 +11,17 @@ interface Session {
 const languageOptions = { expectedOutputs: [{ type: 'text', languages: ['en'] }] }
 interface Factory {
   availability(options: typeof languageOptions): Promise<string>
-  create(options: typeof languageOptions & { monitor: (monitor: EventTarget) => void }): Promise<Session>
+  create(
+    options: typeof languageOptions & { monitor: (monitor: EventTarget) => void },
+  ): Promise<Session>
   countPromptTokens?(text: string): Promise<number>
 }
 
 export function languageModel() {
-  const host = globalThis as typeof globalThis & { LanguageModel?: Factory; ai?: { languageModel?: Factory } }
+  const host = globalThis as typeof globalThis & {
+    LanguageModel?: Factory
+    ai?: { languageModel?: Factory }
+  }
   return host.LanguageModel ?? host.ai?.languageModel
 }
 
@@ -41,45 +46,66 @@ export function destroyNanoSession() {
 export async function prepareNano() {
   const version = generation
   const factory = languageModel()
-  if (!factory || await nanoAvailability(factory) === 'unavailable') throw new Error('Local model unavailable.')
+  if (!factory || (await nanoAvailability(factory)) === 'unavailable')
+    throw new Error('Local model unavailable.')
   if (version !== generation) throw new Error('The local session was closed.')
   if (!pending) {
-    const creating = factory.create({ ...languageOptions, monitor(monitor) {
-      monitor.addEventListener('downloadprogress', event => {
-        if (version === generation) window.dispatchEvent(new CustomEvent('grill-model-download', {
-          detail: Math.round((event as ProgressEvent).loaded * 100),
-        }))
+    const creating = factory
+      .create({
+        ...languageOptions,
+        monitor(monitor) {
+          monitor.addEventListener('downloadprogress', event => {
+            if (version === generation)
+              window.dispatchEvent(
+                new CustomEvent('grill-model-download', {
+                  detail: Math.round((event as ProgressEvent).loaded * 100),
+                }),
+              )
+          })
+        },
       })
-    } }).then(session => {
-      if (pending !== creating) {
-        session.destroy()
-        throw new Error('The local session was closed.')
-      }
-      active = session
-      return session
-    }).catch(error => {
-      if (pending === creating) pending = undefined
-      throw error
-    }).finally(() => window.dispatchEvent(new Event('grill-model-ready')))
+      .then(session => {
+        if (pending !== creating) {
+          session.destroy()
+          throw new Error('The local session was closed.')
+        }
+        active = session
+        return session
+      })
+      .catch(error => {
+        if (pending === creating) pending = undefined
+        throw error
+      })
+      .finally(() => window.dispatchEvent(new Event('grill-model-ready')))
     pending = creating
   }
   return pending
 }
 
 export async function countPromptTokens(text: string) {
-  return await (active?.countPromptTokens?.(text) ?? active?.measureInputUsage?.(text) ??
-    languageModel()?.countPromptTokens?.(text)) ?? Math.ceil(text.length / 4)
+  return (
+    (await (active?.countPromptTokens?.(text) ??
+      active?.measureInputUsage?.(text) ??
+      languageModel()?.countPromptTokens?.(text))) ?? Math.ceil(text.length / 4)
+  )
 }
 
 export const nanoClient = {
   async generate<T>(request: ModelRequest<T>): Promise<T> {
     const base = await prepareNano()
     const session = await base.clone()
-    if (base !== active) { session.destroy(); throw new Error('The local session was closed.') }
+    if (base !== active) {
+      session.destroy()
+      throw new Error('The local session was closed.')
+    }
     clones.add(session)
     try {
-      const raw = await session.prompt(request.text, { responseConstraint: jsonConstraint(request.responseSchema) })
+      const raw = await session.prompt(request.text, {
+        responseConstraint: jsonConstraint(request.responseSchema),
+      })
       return request.responseSchema.parse(JSON.parse(raw))
-    } finally { if (clones.delete(session)) session.destroy() }
+    } finally {
+      if (clones.delete(session)) session.destroy()
+    }
   },
 }

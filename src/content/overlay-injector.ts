@@ -1,6 +1,14 @@
 import { randomId } from '../shared/id'
 
-let mounted: { host: HTMLElement; token: string; url: string; controller: AbortController; ready: Promise<boolean> } | undefined
+let mounted:
+  | {
+      host: HTMLElement
+      token: string
+      url: string
+      controller: AbortController
+      ready: Promise<boolean>
+    }
+  | undefined
 
 function pageUrl() {
   return location.href.split('#', 1)[0]
@@ -17,13 +25,21 @@ export function mountOverlay() {
   const host = document.createElement('div')
   const shadow = host.attachShadow({ mode: 'closed' })
   for (const [property, value] of Object.entries({
-    all: 'initial', display: 'block', position: 'fixed', right: '16px', bottom: '16px',
-    width: 'min(420px, calc(100vw - 32px))', height: 'min(620px, calc(100dvh - 32px))', 'z-index': '2147483647',
-    'border-radius': '17px', 'backdrop-filter': 'blur(20px) saturate(180%)',
-  })) host.style.setProperty(property, value, 'important')
+    all: 'initial',
+    display: 'block',
+    position: 'fixed',
+    right: '16px',
+    bottom: '16px',
+    width: 'min(420px, calc(100vw - 32px))',
+    height: 'min(620px, calc(100dvh - 32px))',
+    'z-index': '2147483647',
+    'border-radius': '17px',
+    'backdrop-filter': 'blur(20px) saturate(180%)',
+  }))
+    host.style.setProperty(property, value, 'important')
   const token = randomId()
   const frame = document.createElement('iframe')
-  const extensionOrigin = chrome.runtime.getURL('').replace(/\/$/,'')
+  const extensionOrigin = chrome.runtime.getURL('').replace(/\/$/, '')
   const url = new URL(chrome.runtime.getURL('src/overlay/index.html'))
   url.hash = token
   frame.src = url.href
@@ -34,11 +50,15 @@ export function mountOverlay() {
   const controller = new AbortController()
   const ready = new Promise<boolean>(resolve => {
     const timer = setTimeout(() => controller.abort(), 3500)
-    controller.signal.addEventListener('abort', () => {
-      clearTimeout(timer)
-      host.remove()
-      resolve(false)
-    }, { once: true })
+    controller.signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        host.remove()
+        resolve(false)
+      },
+      { once: true },
+    )
     function receive(event: MessageEvent) {
       if (event.source !== frame.contentWindow || event.origin !== extensionOrigin) return
       if (event.data?.type === 'GRILL_OVERLAY_READY') {

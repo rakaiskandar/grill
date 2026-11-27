@@ -6,13 +6,21 @@ import { firebaseAuth } from './auth'
 import { verifyAppCheck } from './app-check'
 
 const cardSchema = z.object({
-  id: z.string(), documentId: z.string(), citationId: z.string(), cachedQuote: z.string(),
-  front: z.string(), back: z.string(), updatedAt: z.iso.datetime(),
-  createdAt: z.iso.datetime().optional(), archived: z.boolean().optional(),
+  id: z.string(),
+  documentId: z.string(),
+  citationId: z.string(),
+  cachedQuote: z.string(),
+  front: z.string(),
+  back: z.string(),
+  updatedAt: z.iso.datetime(),
+  createdAt: z.iso.datetime().optional(),
+  archived: z.boolean().optional(),
 })
 const reviewSchema = z.object({
-  cardId: z.string(), reviewedAt: z.iso.datetime(), latencyMs: z.number(),
-  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
+  cardId: z.string(),
+  reviewedAt: z.iso.datetime(),
+  latencyMs: z.number(),
+  rating: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
 })
 
 export async function startSync(uid: string, signal: AbortSignal, onError: (error: Error) => void) {
@@ -23,7 +31,8 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
   // A profile has one local deck. Bind it atomically before allowing any uploads.
   const settings = local.transaction('settings', 'readwrite')
   const owner = await settings.store.get('deckOwner')
-  if (owner && owner !== uid) throw new Error('This local deck is linked to a different Google account.')
+  if (owner && owner !== uid)
+    throw new Error('This local deck is linked to a different Google account.')
 
   await settings.store.put(uid, 'deckOwner')
   await settings.done
@@ -38,13 +47,17 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
       const ref = doc(cards, card.id)
       await runTransaction(db, async tx => {
         const remote = await tx.get(ref)
-        if (active() && (!remote.exists() || Date.parse(remote.get('updatedAt')) < Date.parse(card.updatedAt))) tx.set(ref, card)
+        if (
+          active() &&
+          (!remote.exists() || Date.parse(remote.get('updatedAt')) < Date.parse(card.updatedAt))
+        )
+          tx.set(ref, card)
       })
     }
     // Assign persistent identities to review rows created before schema version 2.
     const tx = local.transaction('reviews', 'readwrite')
     const rows: (Review & { syncId: string })[] = []
-    for await (const cursor of (id ? tx.store.index('cardId').iterate(id) : tx.store.iterate())) {
+    for await (const cursor of id ? tx.store.index('cardId').iterate(id) : tx.store.iterate()) {
       const row = cursor.value
       const syncId = row.syncId ?? crypto.randomUUID()
       if (!row.syncId) await cursor.update({ ...row, syncId })
@@ -61,42 +74,69 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
     }
   }
   if (!active()) return
-  const stopCards = onSnapshot(cards, snapshot => {
-    void (async () => {
-      let restored = false
-      for (const change of snapshot.docChanges()) {
-        if (!active() || change.type === 'removed') continue
-        const remote = normalizeCard(cardSchema.parse(change.doc.data()))
-        if (remote.id !== change.doc.id) throw new Error('Invalid cloud card identity.')
-        const tx = local.transaction('cards', 'readwrite')
-        const current = await tx.store.get(remote.id)
-        if (active() && (!current || Date.parse(current.updatedAt) <= Date.parse(remote.updatedAt))) {
-          await tx.store.put(remote)
-          restored = true
+  const stopCards = onSnapshot(
+    cards,
+    snapshot => {
+      void (async () => {
+        let restored = false
+        for (const change of snapshot.docChanges()) {
+          if (!active() || change.type === 'removed') continue
+          const remote = normalizeCard(cardSchema.parse(change.doc.data()))
+          if (remote.id !== change.doc.id) throw new Error('Invalid cloud card identity.')
+          const tx = local.transaction('cards', 'readwrite')
+          const current = await tx.store.get(remote.id)
+          if (
+            active() &&
+            (!current || Date.parse(current.updatedAt) <= Date.parse(remote.updatedAt))
+          ) {
+            await tx.store.put(remote)
+            restored = true
+          }
+          await tx.done
         }
-        await tx.done
-      }
-      if (restored && active()) window.dispatchEvent(new Event('grill-deck-restored'))
-    })().catch(onError)
-  }, onError)
-  const stopReviews = onSnapshot(reviews, snapshot => {
-    void (async () => {
-      for (const change of snapshot.docChanges()) {
-        if (!active() || change.type === 'removed') continue
-        const syncId = change.doc.id
-        const row = reviewSchema.parse(change.doc.data())
-        const tx = local.transaction('reviews', 'readwrite')
-        if (await tx.store.index('syncId').getKey(syncId) === undefined && active()) await tx.store.add({ ...row, syncId })
-        await tx.done
-      }
-    })().catch(onError)
-  }, onError)
-  const changed = (event: Event) => { void push((event as CustomEvent<string>).detail).catch(onError) }
-  const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('grill-deck') : undefined
-  channel?.addEventListener('message', event => {
-    if (typeof event.data === 'string') void push(event.data).catch(onError)
-  }, { signal })
+        if (restored && active()) window.dispatchEvent(new Event('grill-deck-restored'))
+      })().catch(onError)
+    },
+    onError,
+  )
+  const stopReviews = onSnapshot(
+    reviews,
+    snapshot => {
+      void (async () => {
+        for (const change of snapshot.docChanges()) {
+          if (!active() || change.type === 'removed') continue
+          const syncId = change.doc.id
+          const row = reviewSchema.parse(change.doc.data())
+          const tx = local.transaction('reviews', 'readwrite')
+          if ((await tx.store.index('syncId').getKey(syncId)) === undefined && active())
+            await tx.store.add({ ...row, syncId })
+          await tx.done
+        }
+      })().catch(onError)
+    },
+    onError,
+  )
+  const changed = (event: Event) => {
+    void push((event as CustomEvent<string>).detail).catch(onError)
+  }
+  const channel =
+    typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('grill-deck') : undefined
+  channel?.addEventListener(
+    'message',
+    event => {
+      if (typeof event.data === 'string') void push(event.data).catch(onError)
+    },
+    { signal },
+  )
   window.addEventListener('grill-deck-change', changed, { signal })
-  signal.addEventListener('abort', () => { stopCards(); stopReviews(); channel?.close() }, { once: true })
+  signal.addEventListener(
+    'abort',
+    () => {
+      stopCards()
+      stopReviews()
+      channel?.close()
+    },
+    { once: true },
+  )
   await push()
 }

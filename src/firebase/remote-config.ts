@@ -6,8 +6,13 @@ import { appCheck } from './app-check'
 const defaultCloudModel = 'gemini-3.5-flash-lite'
 const legacyCloudModels = new Set(['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.8-flash'])
 const policy = z.object({
-  max_local_tokens: z.number().int().positive().default(1200), local_enabled: z.boolean().default(true),
-  cloud_model: z.string().trim().min(1).default(defaultCloudModel)
+  max_local_tokens: z.number().int().positive().default(1200),
+  local_enabled: z.boolean().default(true),
+  cloud_model: z
+    .string()
+    .trim()
+    .min(1)
+    .default(defaultCloudModel)
     .transform(value => {
       const model = value.replace(/^models\//, '')
       return legacyCloudModels.has(model) ? defaultCloudModel : model
@@ -21,7 +26,9 @@ export async function routingConfig(): Promise<RoutingConfig> {
   try {
     const cached = await chrome.storage.local.get('routing_config')
     return policy.parse(cached.routing_config ?? {})
-  } catch { return defaults }
+  } catch {
+    return defaults
+  }
 }
 
 export async function refreshRoutingConfig() {

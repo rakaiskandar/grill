@@ -16,18 +16,34 @@ export async function openPdf(data: Uint8Array) {
 
 export async function pageItems(page: PDFPageProxy) {
   const { items } = await page.getTextContent()
-  return items.flatMap(item => 'str' in item ? [{
-    str: item.str, x: item.transform[4], y: item.transform[5], width: item.width, height: item.height,
-  }] : [])
+  return items.flatMap(item =>
+    'str' in item
+      ? [
+          {
+            str: item.str,
+            x: item.transform[4],
+            y: item.transform[5],
+            width: item.width,
+            height: item.height,
+          },
+        ]
+      : [],
+  )
 }
 
-export async function extractPdf(data: Uint8Array, url: string, pdfUrl: string): Promise<RawDocument> {
+export async function extractPdf(
+  data: Uint8Array,
+  url: string,
+  pdfUrl: string,
+): Promise<RawDocument> {
   const pdfBytes = new Blob([new Uint8Array(data)], { type: 'application/pdf' })
   const task = await openPdf(data)
   try {
     const pdf = await task.promise
     const { info } = await pdf.getMetadata()
-    const filename = URL.canParse(pdfUrl) ? new URL(pdfUrl).pathname.split('/').at(-1) ?? '' : pdfUrl
+    const filename = URL.canParse(pdfUrl)
+      ? (new URL(pdfUrl).pathname.split('/').at(-1) ?? '')
+      : pdfUrl
     const metadata = pdfMetadata(info as Record<string, unknown>, url, filename)
     const chunks: RawDocument['chunks'] = []
     let section: string | undefined
@@ -40,5 +56,7 @@ export async function extractPdf(data: Uint8Array, url: string, pdfUrl: string):
       if (body.done) break
     }
     return { metadata, chunks, pdfUrl, pdfBytes }
-  } finally { await task.destroy() }
+  } finally {
+    await task.destroy()
+  }
 }

@@ -12,9 +12,14 @@ const params = new URLSearchParams(location.search)
 const initialView = params.get('tab')
 const sourceTab = params.get('sourceTab')
 const sourceUrl = params.get('sourceUrl')
-const DeckSync = lazy(() => import('../components/DeckSync').then(module => ({ default: module.DeckSync })))
-const syncConfigured = !!(import.meta.env.VITE_FIREBASE_PROJECT_ID && import.meta.env.VITE_FIREBASE_API_KEY &&
-  import.meta.env.VITE_FIREBASE_APP_ID)
+const DeckSync = lazy(() =>
+  import('../components/DeckSync').then(module => ({ default: module.DeckSync })),
+)
+const syncConfigured = !!(
+  import.meta.env.VITE_FIREBASE_PROJECT_ID &&
+  import.meta.env.VITE_FIREBASE_API_KEY &&
+  import.meta.env.VITE_FIREBASE_APP_ID
+)
 const tabs = [
   { id: 'deck', label: 'Deck', Icon: Layers3 },
   { id: 'references', label: 'References', Icon: BookOpen },
@@ -22,7 +27,9 @@ const tabs = [
 ] as const
 
 function Workspace() {
-  const [view, setView] = useState(initialView === 'references' || initialView === 'deep-dive' ? initialView : 'deck')
+  const [view, setView] = useState(
+    initialView === 'references' || initialView === 'deep-dive' ? initialView : 'deck',
+  )
   const [documentId, setDocumentId] = useState<string>()
   const [loading, setLoading] = useState(!!sourceTab && !!sourceUrl)
   const [error, setError] = useState('')
@@ -34,10 +41,13 @@ function Workspace() {
     async function read() {
       const tab = await chrome.tabs.get(Number(sourceTab))
       const source = sourceFromTab(tab)
-      if (!source || source.url !== sourceUrl) throw new Error('The source tab has moved. Open grill from the source tab again.')
+      if (!source || source.url !== sourceUrl)
+        throw new Error('The source tab has moved. Open grill from the source tab again.')
       setDocumentId((await ingest(await captureSource(source))).documentId)
     }
-    void read().catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setLoading(false))
+    void read()
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLoading(false))
   }, [])
 
   useEffect(() => {
@@ -53,24 +63,66 @@ function Workspace() {
     <main className="workspace">
       <header className="workspace-header surface">
         <Brand />
-        <nav aria-label="Workspace">{tabs.map(({ id, label, Icon }) => <a key={id} href={workspaceUrl(id)}
-          aria-current={view === id ? 'page' : undefined} onClick={e => {
-            if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || id === view) return
-            e.preventDefault()
-            const next = new URL(location.href)
-            next.searchParams.set('tab', id)
-            history.pushState(null, '', next)
-            setView(id)
-          }}><Icon size={17} />{label}</a>)}</nav>
-        {syncConfigured && <Suspense><DeckSync /></Suspense>}
+        <nav aria-label="Workspace">
+          {tabs.map(({ id, label, Icon }) => (
+            <a
+              key={id}
+              href={workspaceUrl(id)}
+              aria-current={view === id ? 'page' : undefined}
+              onClick={e => {
+                if (
+                  e.button !== 0 ||
+                  e.ctrlKey ||
+                  e.metaKey ||
+                  e.shiftKey ||
+                  e.altKey ||
+                  id === view
+                )
+                  return
+                e.preventDefault()
+                const next = new URL(location.href)
+                next.searchParams.set('tab', id)
+                history.pushState(null, '', next)
+                setView(id)
+              }}
+            >
+              <Icon size={17} />
+              {label}
+            </a>
+          ))}
+        </nav>
+        {syncConfigured && (
+          <Suspense>
+            <DeckSync />
+          </Suspense>
+        )}
       </header>
-      {loading && <p className="capture-banner" role="status">Reading the active tab…</p>}
-      {error && <p className="capture-banner" role="alert">{error}</p>}
+      {loading && (
+        <p
+          className="capture-banner"
+          role="status"
+        >
+          Reading the active tab…
+        </p>
+      )}
+      {error && (
+        <p
+          className="capture-banner"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
       {view === 'deck' && <DeckReview />}
       {view === 'references' && <References key={documentId} />}
-      {view === 'deep-dive' && <ResearchCitations documentId={documentId} loadingSource={loading} />}
+      {view === 'deep-dive' && (
+        <ResearchCitations
+          documentId={documentId}
+          loadingSource={loading}
+        />
+      )}
     </main>
-  );
+  )
 }
 
 createRoot(document.getElementById('root')!).render(<Workspace />)

@@ -16,11 +16,15 @@ export const cloudGeminiClient: ModelClient = {
     await verifyAppCheck()
     const ai = getAI(firebaseApp(), { backend: new GoogleAIBackend() })
     const generationConfig = {
-      responseMimeType: 'application/json', responseJsonSchema: jsonConstraint(request.responseSchema),
+      responseMimeType: 'application/json',
+      responseJsonSchema: jsonConstraint(request.responseSchema),
     }
     async function generate(name: string, timeout: number) {
       try {
-        return await getGenerativeModel(ai, { model: name, generationConfig }).generateContent(request.text, { timeout })
+        return await getGenerativeModel(ai, { model: name, generationConfig }).generateContent(
+          request.text,
+          { timeout },
+        )
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError')
           throw new Error('Cloud Gemini timed out. Try again.', { cause: error })
@@ -28,8 +32,9 @@ export const cloudGeminiClient: ModelClient = {
       }
     }
     let result
-    try { result = await generate(model, request.task === 'synthesis' ? 30_000 : 20_000) }
-    catch (error) {
+    try {
+      result = await generate(model, request.task === 'synthesis' ? 30_000 : 20_000)
+    } catch (error) {
       if (model !== 'gemini-3.5-flash-lite' || !isServerError(error)) throw error
       result = await generate('gemini-3.8-flash', 10_000)
     }

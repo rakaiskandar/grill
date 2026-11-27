@@ -23,16 +23,24 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
       if (done) break
       if (length < 5) {
         header.set(value.subarray(0, 5 - length), length)
-        if (length + value.length >= 5 && !hasPdfHeader(header)) { await reader.cancel(); return null }
+        if (length + value.length >= 5 && !hasPdfHeader(header)) {
+          await reader.cancel()
+          return null
+        }
       }
       length += value.length
       parts.push(value)
     }
-  } finally { reader.releaseLock() }
+  } finally {
+    reader.releaseLock()
+  }
   if (length < 5) return null
   const bytes = new Uint8Array(length)
   let offset = 0
-  for (const part of parts) { bytes.set(part, offset); offset += part.length }
+  for (const part of parts) {
+    bytes.set(part, offset)
+    offset += part.length
+  }
   return bytes
 }
 
@@ -42,6 +50,8 @@ export async function extractRemotePdf(url: string, captureTab: () => Promise<Ra
     const pdfUrl = id ? 'https://arxiv.org/pdf/' + id : url
     const bytes = await fetchPdf(pdfUrl)
     if (bytes) return await extractPdf(bytes, url, pdfUrl)
-  } catch { /* Unavailable PDFs fall back to visible content. */ }
+  } catch {
+    /* Unavailable PDFs fall back to visible content. */
+  }
   return captureTab().catch(() => null)
 }

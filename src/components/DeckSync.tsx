@@ -8,8 +8,12 @@ export function DeckSync() {
   const [signedIn, setSignedIn] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
-    if (!import.meta.env.VITE_FIREBASE_PROJECT_ID || !import.meta.env.VITE_FIREBASE_API_KEY ||
-      !import.meta.env.VITE_FIREBASE_APP_ID) return
+    if (
+      !import.meta.env.VITE_FIREBASE_PROJECT_ID ||
+      !import.meta.env.VITE_FIREBASE_API_KEY ||
+      !import.meta.env.VITE_FIREBASE_APP_ID
+    )
+      return
     void refreshRoutingConfig().catch(() => undefined)
     let controller: AbortController | undefined
     const auth = firebaseAuth()
@@ -19,15 +23,30 @@ export function DeckSync() {
       controller = next
       setSignedIn(!!user)
       setError('')
-      const report = (e: Error) => { if (!next.signal.aborted) setError(e.message) }
+      const report = (e: Error) => {
+        if (!next.signal.aborted) setError(e.message)
+      }
       if (user) void startSync(user.uid, next.signal, report).catch(report)
     }
     const stop = onAuthStateChanged(auth, connect)
     const online = () => connect(auth.currentUser)
     window.addEventListener('online', online)
-    return () => { controller?.abort(); stop(); window.removeEventListener('online', online) }
+    return () => {
+      controller?.abort()
+      stop()
+      window.removeEventListener('online', online)
+    }
   }, [])
-  return <div><button onClick={() => void (signedIn ? signOut(firebaseAuth()) : signIn()).catch(e => setError(String(e)))}>
-    {signedIn ? 'Sign out of deck sync' : 'Sign in to sync deck'}
-  </button>{error && <p role="alert">{error}</p>}</div>
+  return (
+    <div>
+      <button
+        onClick={() =>
+          void (signedIn ? signOut(firebaseAuth()) : signIn()).catch(e => setError(String(e)))
+        }
+      >
+        {signedIn ? 'Sign out of deck sync' : 'Sign in to sync deck'}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  )
 }

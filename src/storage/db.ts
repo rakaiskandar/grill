@@ -22,18 +22,27 @@ export interface Review {
 }
 
 export type StoredDocument = Paper & Omit<RawDocument, 'metadata'> & { sourceKey?: string }
-type CardRecord = Omit<Card, 'createdAt' | 'archived'> & Partial<Pick<Card, 'createdAt' | 'archived'>> & { sm2?: unknown }
+type CardRecord = Omit<Card, 'createdAt' | 'archived'> &
+  Partial<Pick<Card, 'createdAt' | 'archived'>> & { sm2?: unknown }
 
 interface GrillDB extends DBSchema {
   settings: { key: string; value: string }
   documents: { key: string; value: StoredDocument; indexes: { sourceKey: string } }
-  citations: { key: string; value: GroundedCitation; indexes: { topics: string; paperTitle: string; documentId: string } }
+  citations: {
+    key: string
+    value: GroundedCitation
+    indexes: { topics: string; paperTitle: string; documentId: string }
+  }
   cards: { key: string; value: Card }
   reviews: { key: number; value: Review; indexes: { cardId: string; syncId: string } }
 }
 
 export function normalizeCard(record: CardRecord): Card {
-  const card = { ...record, createdAt: record.createdAt ?? record.updatedAt, archived: record.archived ?? false }
+  const card = {
+    ...record,
+    createdAt: record.createdAt ?? record.updatedAt,
+    archived: record.archived ?? false,
+  }
   delete card.sm2
   return card
 }
@@ -61,7 +70,8 @@ function connect() {
       if (legacyCards.indexNames.contains('due')) legacyCards.deleteIndex('due')
       if (oldVersion > 0) {
         void (async () => {
-          for await (const cursor of cards.iterate()) await cursor.update(normalizeCard(cursor.value))
+          for await (const cursor of cards.iterate())
+            await cursor.update(normalizeCard(cursor.value))
         })().catch(() => tx.abort())
       }
     },
@@ -74,7 +84,10 @@ function connect() {
 
 let connection: ReturnType<typeof connect> | undefined
 export function openGrillDB() {
-  return connection ??= connect().catch(error => { connection = undefined; throw error })
+  return (connection ??= connect().catch(error => {
+    connection = undefined
+    throw error
+  }))
 }
 
 export function notifyDeckChange(id: string) {
@@ -87,7 +100,10 @@ export function notifyDeckChange(id: string) {
   }
 }
 
-export async function editCard(id: string, patch: Partial<Pick<Card, 'front' | 'back' | 'archived'>>) {
+export async function editCard(
+  id: string,
+  patch: Partial<Pick<Card, 'front' | 'back' | 'archived'>>,
+) {
   const tx = (await openGrillDB()).transaction('cards', 'readwrite')
   const card = await tx.store.get(id)
   if (!card) throw new Error('This card is unavailable.')

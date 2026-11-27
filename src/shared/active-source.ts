@@ -2,18 +2,34 @@ import type { RawDocument } from '../extraction/types'
 import { extractRemotePdf } from '../extraction/remote-pdf-streamer'
 import { arxivId } from '../extraction/metadata-parser'
 
-export interface TabSource { tabId: number; url: string; title: string }
+export interface TabSource {
+  tabId: number
+  url: string
+  title: string
+}
 
 export function sourceFromTab(tab?: chrome.tabs.Tab): TabSource | null {
   if (tab?.id === undefined || !tab.url || !URL.canParse(tab.url)) return null
   const url = new URL(tab.url)
-  if (!['http:', 'https:'].includes(url.protocol) && !(url.protocol === 'file:' && isPdfUrl(tab.url))) return null
-  return { tabId: tab.id, url: tab.url, title: tab.title || url.hostname || decodePathName(url.pathname) }
+  if (
+    !['http:', 'https:'].includes(url.protocol) &&
+    !(url.protocol === 'file:' && isPdfUrl(tab.url))
+  )
+    return null
+  return {
+    tabId: tab.id,
+    url: tab.url,
+    title: tab.title || url.hostname || decodePathName(url.pathname),
+  }
 }
 
 function decodePathName(pathname: string) {
   const filename = pathname.split('/').at(-1) ?? ''
-  try { return decodeURIComponent(filename) } catch { return filename }
+  try {
+    return decodeURIComponent(filename)
+  } catch {
+    return filename
+  }
 }
 
 export function isPdfUrl(value: string) {
@@ -25,32 +41,51 @@ export async function canRead(source: TabSource) {
 }
 
 export async function sendToPage<T>(source: TabSource, type: string): Promise<T | null> {
-  const send = () => chrome.tabs.sendMessage(source.tabId, { type, url: source.url }, { frameId: 0 }) as Promise<T>
-  try { return await send() } catch {
+  const send = () =>
+    chrome.tabs.sendMessage(source.tabId, { type, url: source.url }, { frameId: 0 }) as Promise<T>
+  try {
+    return await send()
+  } catch {
     // Existing tabs may predate installation or extension reload.
     const files = chrome.runtime.getManifest().content_scripts?.[0]?.js
-    if (!files?.length || (await chrome.tabs.get(source.tabId).catch(() => null))?.url !== source.url) return null
+    if (
+      !files?.length ||
+      (await chrome.tabs.get(source.tabId).catch(() => null))?.url !== source.url
+    )
+      return null
     try {
       await chrome.scripting.executeScript({ target: { tabId: source.tabId }, files })
       // CRXJS's injected loader registers its message listener asynchronously.
       for (let attempt = 0; attempt < 4; attempt++) {
-        try { return await send() } catch {
+        try {
+          return await send()
+        } catch {
           if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 75))
         }
       }
       return null
-    } catch { return null }
+    } catch {
+      return null
+    }
   }
 }
 
 export async function captureSource(source: TabSource) {
-  if (!await canRead(source)) throw new Error('Enable file URL access in Chrome extension settings to read this PDF.')
+  if (!(await canRead(source)))
+    throw new Error('Enable file URL access in Chrome extension settings to read this PDF.')
   const capturePage = () => sendToPage<RawDocument>(source, 'EXTRACT_PAGE')
-  const type = source.url.startsWith('file:') || isPdfUrl(source.url) ? null : await sendToPage<string>(source, 'GET_CONTENT_TYPE')
+  const type =
+    source.url.startsWith('file:') || isPdfUrl(source.url)
+      ? null
+      : await sendToPage<string>(source, 'GET_CONTENT_TYPE')
   const pdf = !type || type === 'application/pdf' || !!arxivId(source.url)
   const doc = pdf ? await extractRemotePdf(source.url, capturePage) : await capturePage()
   if (!doc?.chunks.length) throw new Error('No readable text was available on this tab.')
-  if (doc.pdfUrl && (!doc.metadata.title || /(?:\.pdf|^\d{4}\.\d+)$/.test(doc.metadata.title)) && source.title) {
+  if (
+    doc.pdfUrl &&
+    (!doc.metadata.title || /(?:\.pdf|^\d{4}\.\d+)$/.test(doc.metadata.title)) &&
+    source.title
+  ) {
     doc.metadata.title = source.title
   }
   return doc
