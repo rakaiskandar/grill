@@ -6,6 +6,8 @@ export interface ModelRequest<T> {
   task: 'question' | 'evaluation' | 'flashcard' | 'synthesis'
   text: string
   responseSchema: z.ZodType<T>
+  images?: { label: string; mimeType: 'image/jpeg'; data: string }[]
+  document?: { label: string; mimeType: 'application/pdf'; data: string }
 }
 
 export interface ModelClient {

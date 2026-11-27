@@ -8,7 +8,6 @@ import { orderPdfRows } from '../extraction/pdf-column-sorter'
 import { openPdf, pageItems } from '../extraction/pdf-worker-bridge'
 import { fetchPdf } from '../extraction/remote-pdf-streamer'
 import type { StoredDocument } from '../storage/db'
-import { locator } from '../storage/library'
 
 function pdfMatches(items: BoundingBoxItem[], citations: GroundedCitation[]) {
   // Match against the same reading order used during extraction.
@@ -35,10 +34,14 @@ function pdfMatches(items: BoundingBoxItem[], citations: GroundedCitation[]) {
 function PdfReader({
   source,
   selected,
+  selectedPage,
+  navigationKey,
   matches,
 }: {
   source: StoredDocument
   selected?: GroundedCitation
+  selectedPage?: number
+  navigationKey?: number
   matches: GroundedCitation[]
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
@@ -77,8 +80,9 @@ function PdfReader({
   }, [source])
 
   useEffect(() => {
-    if (selected?.locator.page) setPage(selected.locator.page)
-  }, [selected])
+    const next = selectedPage ?? selected?.locator.page
+    if (next) setPage(next)
+  }, [selected, selectedPage, navigationKey])
 
   useEffect(() => {
     if (!pdf) return
@@ -158,6 +162,14 @@ function PdfReader({
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
+      {selectedPage === page && (
+        <p className="meta">Page reference - inspect the original page for supporting evidence.</p>
+      )}
+      {pdf && selected?.locator.page === page && !highlights.length && (
+        <p className="meta">
+          Opened the source page. An exact text highlight could not be located.
+        </p>
+      )}
       {!error && !pdf && <p role="status">Loading PDF…</p>}
       {pdf && (
         <div className="pdf-page">
@@ -187,12 +199,16 @@ function PdfReader({
 export function SourceReader({
   source,
   selected,
+  selectedPage,
+  navigationKey,
   matches,
   onGrill,
   openingGrill,
 }: {
   source?: StoredDocument
   selected?: GroundedCitation
+  selectedPage?: number
+  navigationKey?: number
   matches: GroundedCitation[]
   onGrill?: () => void
   openingGrill?: boolean
@@ -200,10 +216,11 @@ export function SourceReader({
   const active = useRef<HTMLElement>(null)
   useEffect(() => {
     active.current?.scrollIntoView({ block: 'nearest' })
-  }, [selected, source])
+  }, [selected, source, navigationKey])
   const highlighted = new Set(
     matches.filter(match => match.documentId === source?.id).map(match => match.text),
   )
+
   return (
     <section
       className="surface pane reader-pane"
@@ -235,11 +252,13 @@ export function SourceReader({
         )}
       </header>
       {source && <h3>{source.title}</h3>}
-      {source?.pdfUrl ? (
+      {source?.pdfUrl || source?.pdfBytes ? (
         <PdfReader
           key={source.id}
           source={source}
           selected={selected}
+          selectedPage={selectedPage}
+          navigationKey={navigationKey}
           matches={matches}
         />
       ) : source ? (
@@ -272,12 +291,6 @@ export function SourceReader({
         </article>
       ) : (
         <p className="empty">Select a passage to open its source.</p>
-      )}
-      {selected && (
-        <div className="reader-excerpt">
-          <p className="meta">{locator(selected)}</p>
-          <blockquote>{formatPassage(selected.text)}</blockquote>
-        </div>
       )}
     </section>
   )

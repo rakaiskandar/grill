@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZodError } from 'zod'
-import { ArrowUpRight, BookOpen, Copy, Search, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Copy, Search, Trash2 } from 'lucide-react'
 import { infer } from '../ai/hybrid-router'
-import { synthesisPrompt, type CrossQuoteSynthesisResponse } from '../ai/prompts'
+import {
+  deepDivePrompt,
+  documentEvidence,
+  type DeepDiveResponse,
+  type DiveEvidence,
+} from '../ai/deep-dive'
+import { loadDivePdf } from '../extraction/pdf-evidence'
 import type { GroundedCitation, Paper } from '../extraction/types'
 import { formatPassage } from '../extraction/passage-text'
 import {
@@ -240,18 +246,21 @@ export function ResearchCitations({
   const [query, setQuery] = useState('')
   const [sources, setSources] = useState<StoredDocument[]>()
   const [sourceId, setSourceId] = useState('')
-  const [results, setResults] = useState<{
-    documentId: string
-    query: string
-    rows: GroundedCitation[]
+  const [results, setResults] = useState<{ documentId: string; rows: GroundedCitation[] }>()
+  const [explanation, setExplanation] = useState<{
+    response: DeepDiveResponse
+    evidence: DiveEvidence[]
   }>()
-  const [summary, setSummary] = useState<CrossQuoteSynthesisResponse>()
+  const [allowPdf, setAllowPdf] = useState(false)
+  const [selectedPage, setSelectedPage] = useState<number>()
+  const [navigationKey, setNavigationKey] = useState(0)
   const [selectedId, setSelectedId] = useState<string>()
   const [generating, setGenerating] = useState(false)
   const [openingGrill, setOpeningGrill] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const version = useRef(0)
+  const operation = useRef<AbortController | undefined>(undefined)
 
   useEffect(() => {
     if (loadingSource) return
@@ -274,33 +283,45 @@ export function ResearchCitations({
     : (sources?.find(doc => doc.id === (sourceId || documentId)) ?? sources?.[0])
   const readerId = source?.id
   useEffect(() => {
-    const id = ++version.current
+    let active = true
     setResults(undefined)
-    setSummary(undefined)
     setSelectedId(undefined)
-    setGenerating(false)
+    setSelectedPage(undefined)
     if (readerId) {
       setError('')
-      void searchCitations(query, readerId)
+      void searchCitations('', readerId)
         .then(rows => {
-          if (version.current !== id) return
-          setResults({ documentId: readerId, query, rows })
-          if (query.trim()) setSelectedId(rows[0]?.id)
+          if (active) setResults({ documentId: readerId, rows })
         })
         .catch(e => {
-          if (version.current === id) setError(String(e))
+          if (active) setError(String(e))
         })
     }
     return () => {
-      version.current++
+      active = false
     }
-  }, [query, readerId])
+  }, [readerId])
 
-  const current = results?.documentId === readerId && results?.query === query ? results : undefined
+  useEffect(() => {
+    ++version.current
+    setExplanation(undefined)
+    setGenerating(false)
+    setError('')
+    return () => {
+      version.current++
+      operation.current?.abort()
+    }
+  }, [query, readerId, allowPdf])
+
+  const current = results?.documentId === readerId ? results : undefined
   const matches = current?.rows ?? []
-  const selected = matches.find(quote => quote.id === selectedId)
+  const selected =
+    matches.find(quote => quote.id === selectedId) ??
+    explanation?.evidence
+      .flatMap(item => (item.kind === 'passage' ? [item.citation] : []))
+      .find(quote => quote.id === selectedId)
+  const readerMatches = useMemo(() => (selected ? [selected] : []), [selected])
   const loading = !error && (loadingSource || !sources || (!!readerId && !current))
-  const candidates = matches.slice(0, 10)
   async function openGrill() {
     if (!source) return
     setError('')
@@ -314,18 +335,27 @@ export function ResearchCitations({
     }
   }
 
-  async function synthesize() {
+  async function explore() {
+    if (!source || generating) return
     const id = version.current
+    const controller = new AbortController()
+    operation.current?.abort()
+    operation.current = controller
     setGenerating(true)
     setError('')
-    setSummary(undefined)
+    setExplanation(undefined)
     try {
-      const result = await infer(
-        synthesisPrompt(query || 'Synthesize the common findings', candidates),
-      )
-      if (id === version.current) setSummary(result)
+      const pdf =
+        (source.pdfUrl || source.pdfBytes) && allowPdf
+          ? await loadDivePdf(source, controller.signal)
+          : undefined
+      const evidence = documentEvidence(matches, source.id, pdf)
+      if (controller.signal.aborted || id !== version.current) return
+      const response = await infer(deepDivePrompt(query, source.title, evidence, pdf), true)
+      if (!controller.signal.aborted && id === version.current)
+        setExplanation({ response, evidence })
     } catch (e) {
-      if (id === version.current)
+      if (!controller.signal.aborted && id === version.current)
         setError(
           e instanceof ZodError
             ? (e.issues[0]?.message ?? e.message)
@@ -334,37 +364,59 @@ export function ResearchCitations({
               : String(e),
         )
     } finally {
-      if (id === version.current) setGenerating(false)
+      if (!controller.signal.aborted && id === version.current) setGenerating(false)
     }
+  }
+
+  function showEvidence(index: number) {
+    const item = explanation?.evidence[index - 1]
+    if (!item) return
+    setNavigationKey(value => value + 1)
+    setSelectedId(item.kind === 'passage' ? item.citation.id : undefined)
+    setSelectedPage(item.kind === 'page' ? item.page : undefined)
   }
 
   return (
     <>
-      <label className="spotlight">
+      <form
+        className="spotlight"
+        onSubmit={e => {
+          e.preventDefault()
+          void explore()
+        }}
+      >
         <Search size={22} />
         <input
           aria-label="Search topics"
           type="search"
           value={query}
-          placeholder="Search the selected source"
+          maxLength={1000}
+          placeholder="What do you want to understand about this source?"
           onChange={e => {
             setQuery(e.target.value)
             setMessage('')
           }}
         />
-      </label>
+        <button
+          type="submit"
+          disabled={loading || !source || generating}
+        >
+          Explore
+        </button>
+      </form>
       <div className="workspace-grid research-grid">
         <SourceReader
           source={source}
           selected={selected}
-          matches={query.trim() ? matches : selected ? [selected] : []}
+          selectedPage={selectedPage}
+          navigationKey={navigationKey}
+          matches={readerMatches}
           openingGrill={openingGrill}
           onGrill={() => void openGrill()}
         />
         <section className="surface pane research-pane">
           <header className="pane-header">
             <h1>Deep Dive</h1>
-            <span className="pill">{matches.length} passages</span>
           </header>
           {source && (
             <label className="filter-label">
@@ -387,38 +439,74 @@ export function ResearchCitations({
               </select>
             </label>
           )}
-          <button
-            className="primary"
-            disabled={loading || !candidates.length || generating}
-            onClick={() => void synthesize()}
-          >
-            <Sparkles size={16} />
-            {generating ? 'Synthesizing…' : 'Synthesize with Cloud Gemini'}
-          </button>
-          {current && summary && (
-            <section className="synthesis">
-              <h2>Synthesis</h2>
-              <p>
-                {summary.summary.split(/(\[\d+\])/g).map((part, i) => {
-                  if (!/^\[\d+\]$/.test(part)) return part
-                  const ref = summary.sources.find(
-                    item => item.chipIndex === Number(part.slice(1, -1)),
-                  )
-                  return (
-                    <button
-                      className="chip"
-                      key={i}
-                      aria-label={'Show source ' + part}
-                      onClick={() => setSelectedId(ref?.citationId)}
-                    >
-                      {part}
-                    </button>
-                  )
-                })}
-              </p>
-              {summary.keyThemes.length > 0 && (
-                <p className="meta">{summary.keyThemes.join(' · ')}</p>
+          <div className="dive-consent">
+            {(source?.pdfUrl || source?.pdfBytes) && (
+              <>
+                <label className="consent">
+                  <input
+                    type="checkbox"
+                    checked={allowPdf}
+                    onChange={e => setAllowPdf(e.target.checked)}
+                  />
+                  Also allow Cloud Gemini to read the original PDF - all pages, tables, and figures
+                </label>
+              </>
+            )}
+          </div>
+          <p className="meta">
+            {allowPdf && (source?.pdfUrl || source?.pdfBytes)
+              ? 'Explore reads the original PDF across all pages. Limits: 10 MB and 300 pages.'
+              : ''}
+          </p>
+          {!explanation && !generating && (
+            <p>
+              Enter a topic to find explanations grounded in this source. Original excerpts remain
+              available below.
+            </p>
+          )}
+          {generating && <p role="status">Preparing evidence and writing cited explanations…</p>}
+          {current && explanation && (
+            <section
+              className="dive-results"
+              aria-label="AI explanations"
+            >
+              {explanation.response.status === 'insufficient' && (
+                <p role="status">Insufficient evidence: {explanation.response.message}</p>
               )}
+              {explanation.response.insights.map((insight, i) => (
+                <article
+                  className="synthesis"
+                  key={i}
+                >
+                  <h2>{insight.heading}</h2>
+                  {insight.claims.map((claim, j) => (
+                    <p key={j}>
+                      {claim.text}
+                      {[...new Set(claim.sources)].map(index => {
+                        const item = explanation.evidence[index - 1]
+                        return (
+                          <button
+                            className="chip"
+                            key={index}
+                            onClick={() => showEvidence(index)}
+                            title={
+                              item?.kind === 'page'
+                                ? 'Page ' + item.page + ' (page reference)'
+                                : item?.kind === 'passage'
+                                  ? locator(item.citation)
+                                  : ''
+                            }
+                            aria-label={'Show source [' + index + ']'}
+                          >
+                            {index}
+                            {item?.kind === 'page' && <span className="citation-kind"> page</span>}
+                          </button>
+                        )
+                      })}
+                    </p>
+                  ))}
+                </article>
+              ))}
             </section>
           )}
           {loading ? (
@@ -428,38 +516,56 @@ export function ResearchCitations({
             !error && (
               <p role="status">
                 {source
-                  ? 'No matching passages in this source.'
+                  ? 'No captured text is available. For a PDF, enable original PDF access to explore its pages.'
                   : 'Open Deep Dive on a source to add it.'}
               </p>
             )
           )}
-          <ul className="passage-list">
-            {matches.map(quote => (
-              <li
-                className="passage"
-                key={quote.id}
-              >
-                <button
-                  className="passage-select"
-                  aria-pressed={quote.id === selected?.id}
-                  onClick={() => setSelectedId(quote.id)}
+          <details className="original-excerpts">
+            <summary>Original excerpts ({matches.length})</summary>
+            {selected && !matches.some(quote => quote.id === selected.id) && (
+              <div className="passage">
+                <p className="meta">{locator(selected)}</p>
+                <blockquote>{formatPassage(selected.text)}</blockquote>
+                <CopyButtons
+                  source={source}
+                  quote={selected.text}
+                  onStatus={setMessage}
+                />
+              </div>
+            )}
+            <ul className="passage-list">
+              {matches.map(quote => (
+                <li
+                  className="passage"
+                  key={quote.id}
                 >
-                  <strong>{quote.paperTitle}</strong>
-                  <span className="meta">
-                    {[quote.citationKey, locator(quote)].filter(Boolean).join(' · ')}
-                  </span>
-                  <span className="excerpt">{formatPassage(quote.text)}</span>
-                </button>
-                {quote.id === selected?.id && (
-                  <CopyButtons
-                    source={source?.id === quote.documentId ? source : undefined}
-                    quote={quote.text}
-                    onStatus={setMessage}
-                  />
-                )}
-              </li>
-            ))}
-          </ul>
+                  <button
+                    className="passage-select"
+                    aria-pressed={quote.id === selected?.id}
+                    onClick={() => {
+                      setSelectedId(quote.id)
+                      setSelectedPage(undefined)
+                      setNavigationKey(value => value + 1)
+                    }}
+                  >
+                    <strong>{quote.paperTitle}</strong>
+                    <span className="meta">
+                      {[quote.citationKey, locator(quote)].filter(Boolean).join(' · ')}
+                    </span>
+                    <span className="excerpt">{formatPassage(quote.text)}</span>
+                  </button>
+                  {quote.id === selected?.id && (
+                    <CopyButtons
+                      source={source?.id === quote.documentId ? source : undefined}
+                      quote={quote.text}
+                      onStatus={setMessage}
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </details>
           {message && (
             <p
               role="status"

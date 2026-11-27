@@ -803,6 +803,38 @@ form.flashcard > label {
 .synthesis h2 {
   margin-bottom: 8px;
 }
+.dive-consent,
+.dive-results {
+  display: grid;
+  gap: 10px;
+}
+.dive-results .synthesis p + p {
+  margin-top: 10px;
+}
+.dive-results .chip {
+  border-radius: 999px;
+  min-width: 25px;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: baseline;
+}
+.citation-kind {
+  font-size: 10px;
+  font-weight: 400;
+}
+.original-excerpts summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+  padding-block: 8px;
+}
+.spotlight input {
+  min-width: 0;
+  flex: 1;
+}
+.spotlight button {
+  flex-shrink: 0;
+}
 .chip {
   margin-inline: 2px;
   padding: 1px 5px;

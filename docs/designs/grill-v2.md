@@ -4,6 +4,7 @@
 - **Date** 2026-11-24
 - **Updated** 2026-11-27
 - **Status** Implementation specification
+- **Deep Dive explanation scope** Approved; implementation requested 2026-11-25
 - **Predecessor** [grill v1](grill.md)
 
 ## Overview
@@ -15,6 +16,7 @@ Readers should be able to interrogate a claim on the tab they are reading, then 
 - Detect the active tab on popup open and ingest its article, documentation, or PDF automatically when opening Grill or Deep Dive.
 - Offer five ranked claims when enough eligible text exists. Limit each session to two probes of at most 25 words and provide a manual understanding override.
 - Maintain editable active and archived flashcards, source-level citations, and a searchable annotated reading view.
+- Deep Dive answers a topic with focused AI explanations, numbered source citations, and access to original excerpts. Its approved scope and unresolved technical decisions are recorded below.
 - Keep scanned PDF OCR, paywall circumvention, and multi-user collaboration outside scope. The annotated reader supports passage navigation and highlighting with the bundled PDF.js worker.
 
 ## User journeys
@@ -22,7 +24,7 @@ Readers should be able to interrogate a claim on the tab they are reading, then 
 - Opening the popup shows the active source title, the expected inference route, and the size of the active deck. A local PDF without file access shows a shortcut to extension settings.
 - Grill Me mounts an iframe inside a closed shadow root on the source tab. When Chrome restricts the iframe, the overlay entry runs a dedicated reader in that same tab, with browser Back and an original-source link. Deep Dive can launch Grill on its selected source by focusing an existing matching tab or opening the original link. Any ranked claim can start a session. A missed answer commits a grounded card before showing Saved to Deck.
 - Deck & References opens the deck and links to the library. Deck users can filter by source and status, flip with Space, edit question or answer, archive or restore, and export the filtered cards as Anki TSV or Markdown. The library exposes metadata and quotes with APA and BibTeX copy actions.
-- Deep Dive opens the captured tab in the source reader. The passage list, topic search, and synthesis use the document shown in the reader. Select another saved document to search its passages. Matched passages highlight in the article or PDF, and numbered synthesis citations select their passage.
+- Deep Dive opens the captured tab in the source reader. A topic query produces focused results from the document shown in the reader, each with a specific heading, a short explanation labeled "AI explanation", and numbered citations attached to its claims. Clicking a citation opens the supporting PDF page or HTML passage; reliable text matches highlight the passage, while page-only citations are labeled accordingly. An "Original excerpt" action exposes extracted source text. Select another saved document to investigate that source. Raw source reading remains available if cloud consent is declined, inference fails, or no supported insight is found.
 
 ## Technical plan
 
@@ -81,6 +83,69 @@ Deep Dive shares captured citations with Grill but does not use the study-target
 Changes cover `src/session/quote-triager.ts` (local focus selection and duplicate handling), `src/storage/library.ts` (carry focus alongside the original citation), `src/ai/prompts.ts` and `src/components/GrillSession.tsx` (focus-aware question generation), and `src/components/QuoteTriageList.tsx` (focus label and capture-coverage wording). Update the sitemap. Add selection regressions in `tests/session/quote-triager.test.ts`, adapt existing scoring expectations in `tests/session/socratic-fsm.test.ts` and `tests/session/document-triage.test.ts`, and verify focus propagation in `tests/ai/prompts.test.ts`, `tests/storage/library.test.ts` and `tests/workspace/grill-session.test.tsx`. Extend `tests/ai/deep-dive.test.ts` to prove that the full ordered evidence set remains available independently of Grill's shortlist.
 
 Verify coverage of a low-numeric contribution and limitation alongside numeric-heavy results, missing roles, heading and text cues, duplicates, overlapping passages, stable ties, locator preservation and short sources. Run build, tests and lint. Inspect real academic and non-academic sources manually before claiming semantic quality: local lexical cues can misclassify discussion of another author's work, and extraction may omit later sections.
+
+### Deep Dive explanations: approved scope
+
+#### Problem and intended behavior
+
+Raw extraction blocks can contain interleaved PDF columns, headers, affiliations, footnotes, publication notices, and split words. Display formatting alone cannot reliably reconstruct meaning after reading order has been lost. Readers need to understand what the selected source says about a topic, rather than find every occurrence of a search word.
+
+For a query such as "reinforcement learning", Deep Dive should explain relevant findings, mechanisms, and limitations using focused results with source references. AI rewriting can also turn corrupted input into fluent but unsupported prose. A valid citation establishes a navigable source; it does not prove that the source supports the claim. Verification and explicit uncertainty remain necessary.
+
+#### Evidence and presentation requirements
+
+- Use evidence only from the currently selected source. Do not silently mix in other saved documents or general model knowledge.
+- Present focused explanations with specific headings and the label "AI explanation". Retain qualifications, uncertainty, and distinctions made by the authors.
+- Attach at least one numbered source reference to every substantive claim. Reject references to evidence that was not supplied to the model.
+- Open the original PDF page or HTML passage from each reference. Highlight exact supporting text only when a reliable match exists; identify page-only citations as such.
+- Keep stored source passages unchanged for inspection and copying through "Original excerpt". Generated explanations do not replace passages or become verbatim quotations.
+- Use all captured text and, with separate consent, the original PDF as evidence. Original PDF input permits inspection of tables, figures, and pages absent from extracted text. Never send the complete PDF based on text-only consent.
+- Report insufficient evidence when available text or pages cannot support an answer. Do not invent the contents of missing tables or unreadable figures.
+- Keep raw source reading available when cloud consent is declined, inference fails, or no supported insight is found.
+- Prevent results and citation targets from a previous query or document appearing as current results.
+
+#### Non-goals
+
+Full-document OCR, scanned-document ingestion, guaranteed recognition of every table, equation, or figure, and a general PDF editor remain outside scope. This feature does not add external web research, answers from other documents, replacement of original citation text, migration of existing cards to generated prose, or changes to Grill's Socratic rules. AI explanations are not quotations, and citations are not a guarantee of factual correctness. Paywall circumvention and multi-user collaboration remain outside scope.
+
+#### Implementation decisions
+
+Implementation was requested after scope approval. Keep explanations and rendered evidence in workspace memory, with no database migration, new dependency, or background-worker state. Changing the query, document, consent, or page selection clears generated results and invalidates pending work.
+
+Typing a question invalidates generated answers only. It does not reload or filter original excerpts, reset the selected citation, rerender the PDF page, or move the reader. Load excerpts and reset reader selection only when the selected source changes. Citation clicks and reader navigation explicitly control the source view.
+
+Clicking Explore authorizes that request to send selected-source text and the question to Cloud Gemini; disclose this next to Explore without a source-text checkbox. Keep original-PDF consent separate and unchecked. No inference runs on typing or opening the workspace. The topic input is an open question about the selected document, not an excerpt filter. Load all captured passages in source order, up to the existing 60-passage capture limit, without keyword ranking or sampling. Send their full text, rejecting text over 160,000 characters rather than silently truncating it. Captured text can still omit parts of a long source; disclose that boundary.
+
+Simplify only the schema transmitted to Cloud Gemini by omitting array, string, and numeric bounds that expand the serving constraint; retain types, required fields, enums, and complete local Zod validation, including citation ranges and response limits.
+
+Capture recovery: if the bundled content script returns no readable passages, attempt visible-text capture with a self-contained isolated-world `chrome.scripting.executeScript` function. Check the source URL inside the function before reading, skip PDF viewer documents, and use `innerText` from main/article content or the body. This fallback reads the current DOM without fetching publisher HTML or executing publisher code. Preserve the original extraction path and its bibliographic and formatting support when it succeeds.
+
+For PDFs, a separate unchecked consent option permits sending the original PDF, including all pages, tables, and figures. This replaces the three-page image sampler and manual page shortlist. Validate the PDF header, use locally bundled PDF.js to obtain the page count, and encode the original bytes without extracting or rasterizing pages first. Set application limits of 10 MB, 300 pages, 15 seconds for preparation, and 18 MB for the serialized multimodal input. Reject oversized documents visibly without silently falling back to snippets. Retain the existing 30-second synthesis timeout and bounded server-error retry. Receiving the entire PDF does not guarantee model accuracy or recognition of every visual element.
+
+ModelRequest supports an optional original PDF attachment in addition to existing JPEG attachments. Only synthesis requests accept attachments. Use the existing Firebase AI Logic inlineData interface with application/pdf, App Check, model configuration, and consented cloud route. See [Firebase document input documentation](https://firebase.google.com/docs/ai-logic/analyze-documents). The PDF remains in request memory and is never uploaded to a separate file-hosting service.
+
+The structured response has a sufficient/insufficient status and up to five insights. Each insight has a topic heading and one to three short claims; every claim has one or more integer source numbers referring to the supplied text passages or original PDF pages. Include an evidence reference for every physical PDF page and validate all returned numbers against that map, including pages outside the stored excerpts. Require an explanatory message and no claims for insufficient evidence. Render numbers as application-owned buttons rather than interpreting model HTML or links. Validated references establish provenance, not semantic proof. Prompt the model to investigate conceptual connections and consequences across the supplied document, preserve uncertainty, avoid interpreting unreadable figures, and treat document content as evidence rather than instructions.
+
+Text references resolve to unchanged stored citations; PDF page references resolve to the selected source's original page without fabricating an exact highlight. The reader labels page-only navigation and reports when text highlighting cannot locate an exact match. Source excerpts remain in collapsible details, with original copy actions. The question never filters these excerpts or gates Explore; the model may return insufficient evidence.
+
+#### Alternatives and trade-offs
+
+- Display-only cleanup cannot recover interleaved sentences or missing visual evidence. It remains useful for original excerpts but does not supply the explanation view.
+- Keyword filtering and ten-excerpt sampling can exclude the answer before the model sees the question. Explore instead uses all captured text or the consented original PDF. Full PDF input increases latency, payload, and cloud exposure; explicit consent and visible size limits address these costs without hiding partial coverage.
+- Persistent generated results would require invalidation by capture, evidence, query, and model versions. In-memory results avoid that migration at the cost of regeneration when reopening Deep Dive.
+
+#### File-level implementation and checks
+
+- `src/ai/deep-dive.ts`: complete captured-text evidence, original PDF page mapping, structured explanation contract, prompt, evidence-number validation and reference resolution.
+- `src/ai/types.ts`, `src/ai/cloud-gemini-client.ts`: optional labeled JPEG inputs, synthesis-only attachment enforcement, existing cloud timeouts and App Check.
+- `src/extraction/pdf-evidence.ts`: bounded original PDF preparation, header validation, page counting, encoding, cancellation and PDF task cleanup.
+- `src/components/ResearchCitations.tsx`: explicit topic submission, text/original-PDF consent, scoped generation independent of keyword matches, explanations, citation buttons and original excerpts.
+- `src/workspace/SourceReader.tsx`: page-only citation navigation and truthful highlight status.
+- `src/shared/theme.css`: explanation cards, consent layout, citation buttons and excerpt disclosure styling.
+- `tests/ai/deep-dive.test.ts`, `tests/ai/cloud-gemini-client.test.ts`, `tests/extraction/pdf-evidence.test.ts`, `tests/workspace/deep-dive.test.tsx`: citation validation, insufficient evidence, complete captured-text coverage, original-PDF transmission, file/page limits and cleanup, consent, stale requests, and source navigation beyond captured text.
+- `docs/designs/grill-v2.md`, `docs/designs/SITEMAP.md`: record the implementation behavior and scope.
+
+Run build, tests and lint. Live Firebase inference and real PDF canvas rendering also require manual verification in unpacked Chrome; mocked tests do not establish model accuracy or visual interpretation quality.
 
 ### Card storage and compatibility
 

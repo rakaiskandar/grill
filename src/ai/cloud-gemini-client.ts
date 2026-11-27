@@ -1,4 +1,11 @@
-import { AIError, AIErrorCode, getAI, getGenerativeModel, GoogleAIBackend } from 'firebase/ai'
+import {
+  AIError,
+  AIErrorCode,
+  getAI,
+  getGenerativeModel,
+  GoogleAIBackend,
+  type Part,
+} from 'firebase/ai'
 import { firebaseApp } from '../firebase/config'
 import { verifyAppCheck } from '../firebase/app-check'
 import { jsonConstraint } from './prompts'
@@ -12,17 +19,34 @@ function isServerError(error: unknown) {
 
 export const cloudGeminiClient: ModelClient = {
   async generate<T>(request: ModelRequest<T>, model: string) {
+    if ((request.images?.length || request.document) && request.task !== 'synthesis')
+      throw new Error('Page images are only supported for Deep Dive synthesis.')
     if (!navigator.onLine) throw new Error('Cloud inference requires an internet connection.')
     await verifyAppCheck()
     const ai = getAI(firebaseApp(), { backend: new GoogleAIBackend() })
     const generationConfig = {
       responseMimeType: 'application/json',
-      responseJsonSchema: jsonConstraint(request.responseSchema),
+      responseJsonSchema: jsonConstraint(request.responseSchema, true),
     }
+    const attachments = [...(request.images ?? []), ...(request.document ? [request.document] : [])]
+    const input: string | Array<string | Part> = attachments.length
+      ? [
+          request.text,
+          ...attachments.flatMap(image => [
+            image.label,
+            {
+              type: 'inlineData' as const,
+              inlineData: { mimeType: image.mimeType, data: image.data },
+            },
+          ]),
+        ]
+      : request.text
+    if (new TextEncoder().encode(JSON.stringify(input)).byteLength > 18_000_000)
+      throw new Error('The source exceeds the 18 MB request limit. Use a smaller document.')
     async function generate(name: string, timeout: number) {
       try {
         return await getGenerativeModel(ai, { model: name, generationConfig }).generateContent(
-          request.text,
+          input,
           { timeout },
         )
       } catch (error) {

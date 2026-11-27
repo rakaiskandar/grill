@@ -135,8 +135,35 @@ export function synthesisPrompt(
   )
 }
 
-export function jsonConstraint(schema: z.ZodType) {
+export function jsonConstraint(schema: z.ZodType, compact = false) {
   const json = z.toJSONSchema(schema, { target: 'draft-7', io: 'input' })
   delete json.$schema
-  return json
+  if (!compact) return json
+  // Keep serving constraints small. The original Zod contract validates the response.
+  const bounds = new Set([
+    'minItems',
+    'maxItems',
+    'minLength',
+    'maxLength',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'pattern',
+    'format',
+  ])
+  function simplify(value: unknown, properties = false): unknown {
+    if (Array.isArray(value)) return value.map(item => simplify(item))
+    if (!value || typeof value !== 'object') return value
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([key]) => properties || !bounds.has(key))
+        .map(([key, item]) => [
+          key,
+          simplify(item, key === 'properties' || key === '$defs' || key === 'definitions'),
+        ]),
+    )
+  }
+  return simplify(json) as typeof json
 }

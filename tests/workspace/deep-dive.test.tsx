@@ -2,15 +2,138 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { ResearchCitations } from '../../src/components/ResearchCitations'
-import type { CrossQuoteSynthesisResponse, ModelRequest } from '../../src/ai/types'
+import type { ModelRequest } from '../../src/ai/types'
+import type { DeepDiveResponse } from '../../src/ai/deep-dive'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 import type { StoredDocument } from '../../src/storage/db'
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), infer: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  open: vi.fn(),
+  infer: vi.fn(),
+  pdfOpen: vi.fn(),
+  loadPdf: vi.fn(),
+}))
 vi.mock('../../src/storage/db', () => ({ openGrillDB: mocks.open }))
 vi.mock('../../src/ai/hybrid-router', () => ({ infer: mocks.infer }))
+vi.mock('../../src/extraction/pdf-evidence', async original => ({
+  ...(await original<typeof import('../../src/extraction/pdf-evidence')>()),
+  loadDivePdf: mocks.loadPdf,
+}))
+vi.mock('../../src/extraction/pdf-worker-bridge', () => ({
+  openPdf: mocks.pdfOpen,
+  pageItems: async () => [],
+}))
+vi.mock('../../src/extraction/remote-pdf-streamer', () => ({
+  fetchPdf: async () => new Uint8Array([1]),
+}))
 
-it('keeps the reader, topic matches, and synthesis scoped to the selected source', async () => {
+it('sends the complete PDF only after consent and navigates citations beyond extracted text', async () => {
+  mocks.infer.mockReset()
+  mocks.loadPdf.mockReset()
+  const pdf: StoredDocument = {
+    id: 'pdf',
+    title: 'Visual paper',
+    authors: [],
+    sourceUrl: 'https://paper.test/p.pdf',
+    pdfUrl: 'https://paper.test/p.pdf',
+    chunks: [],
+  }
+  mocks.open.mockResolvedValue({ getAll: async () => [pdf], getAllFromIndex: async () => [] })
+  const getPage = vi.fn(async () => ({
+    cleanup: vi.fn(),
+    getViewport: () => ({ width: 100, height: 200 }),
+    render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+  }))
+  mocks.pdfOpen.mockResolvedValue({
+    destroy: vi.fn().mockResolvedValue(undefined),
+    promise: Promise.resolve({ numPages: 8, getPage }),
+  })
+  mocks.loadPdf.mockResolvedValue({ pageCount: 8, data: 'original-pdf' })
+  mocks.infer.mockImplementation(async (request: ModelRequest<DeepDiveResponse>) =>
+    request.responseSchema.parse({
+      status: 'sufficient',
+      message: '',
+      insights: [
+        {
+          heading: 'Figure findings',
+          claims: [{ text: 'The plotted curve levels off.', sources: [4] }],
+        },
+      ],
+    }),
+  )
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  try {
+    await act(async () => {
+      root.render(
+        <ResearchCitations
+          documentId={pdf.id}
+          loadingSource={false}
+        />,
+      )
+    })
+    const checkboxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
+    expect(checkboxes).toHaveLength(1)
+    expect(checkboxes[0].disabled).toBe(false)
+    expect(checkboxes[0].checked).toBe(false)
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.spotlight button')!.click()
+    })
+    expect(mocks.loadPdf).not.toHaveBeenCalled()
+    expect(mocks.infer).not.toHaveBeenCalled()
+    await act(async () => {
+      checkboxes[0].click()
+    })
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.spotlight button')!.click()
+    })
+    expect(mocks.loadPdf).toHaveBeenCalledWith(pdf, expect.any(AbortSignal))
+    expect(mocks.infer.mock.calls[0][0].document.data).toBe('original-pdf')
+    expect(mocks.infer.mock.calls[0][0].text).toContain('all 8 physical pages')
+    const citation = container.querySelector<HTMLButtonElement>('.synthesis .chip')!
+    expect(citation.textContent).toContain('page')
+    await act(async () => {
+      citation.click()
+    })
+    expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 4 of 8')
+    const renders = getPage.mock.calls.length
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click()
+    })
+    expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 5 of 8')
+    await act(async () => {
+      citation.click()
+    })
+    expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 4 of 8')
+    const rendersAfterNavigation = getPage.mock.calls.length
+    await act(async () => {
+      const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        input,
+        'another question',
+      )
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 4 of 8')
+    expect(container.querySelector('.reader-pane')?.textContent).toContain('Page reference')
+    expect(rendersAfterNavigation).toBeGreaterThan(renders)
+    expect(getPage).toHaveBeenCalledTimes(rendersAfterNavigation)
+    expect(container.querySelector('.dive-results')).toBeNull()
+    expect(container.querySelector('.reader-pane')?.textContent).toContain('Page reference')
+    expect(container.querySelector('.pdf-highlight')).toBeNull()
+  } finally {
+    await act(async () => {
+      root.unmount()
+    })
+    container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('sends text only on Explore and keeps explanations and the reader scoped to the selected source', async () => {
+  mocks.infer.mockReset()
   const article = (id: string, title: string, text: string): StoredDocument => ({
     id,
     title,
@@ -28,8 +151,17 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
     citations.filter(citation => citation.documentId === id),
   )
   mocks.open.mockResolvedValue({ getAll: async () => [first, active], getAllFromIndex })
-  mocks.infer.mockImplementation(async (request: ModelRequest<CrossQuoteSynthesisResponse>) =>
-    request.responseSchema.parse({ summary: 'Intervals [ 1 ].' }),
+  mocks.infer.mockImplementation(async (request: ModelRequest<DeepDiveResponse>) =>
+    request.responseSchema.parse({
+      status: 'sufficient',
+      message: '',
+      insights: [
+        {
+          heading: 'Uncertainty',
+          claims: [{ text: 'The source reports confidence intervals.', sources: [1] }],
+        },
+      ],
+    }),
   )
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
@@ -52,9 +184,15 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
     expect(passageList()).not.toContain(first.chunks[0].text)
     expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', active.id)
 
+    expect(container.querySelector<HTMLButtonElement>('.spotlight button')!.disabled).toBe(false)
+    expect(container.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(mocks.infer).not.toHaveBeenCalled()
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('.research-pane .primary')!.click()
+      container.querySelector<HTMLButtonElement>('.spotlight button')!.click()
     })
+    expect(container.querySelector('[aria-label="AI explanations"]')?.textContent).toContain(
+      'confidence intervals',
+    )
     expect(mocks.infer.mock.calls[0][0].text).toContain(active.chunks[0].text)
     expect(mocks.infer.mock.calls[0][0].text).not.toContain(first.chunks[0].text)
     await act(async () => {
@@ -63,6 +201,8 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
     expect(container.querySelector('.active-passage')?.textContent).toBe(active.chunks[0].text)
 
     const query = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    const reads = getAllFromIndex.mock.calls.length
+    const originalExcerpts = passageList()
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
         query,
@@ -71,7 +211,33 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
       query.dispatchEvent(new Event('input', { bubbles: true }))
     })
     expect(readerTitle()).toBe(active.title)
-    expect(container.textContent).toContain('No matching passages in this source.')
+    expect(getAllFromIndex).toHaveBeenCalledTimes(reads)
+    expect(passageList()).toBe(originalExcerpts)
+    expect(container.querySelector('.active-passage')?.textContent).toBe(active.chunks[0].text)
+    expect(passageList()).toContain(active.chunks[0].text)
+    expect(container.textContent).not.toContain('text matches')
+    expect(getAllFromIndex.mock.calls.every(call => call[2] === active.id)).toBe(true)
+    expect(container.querySelector('.dive-results')).toBeNull()
+    // Concept exploration is available even without shared query words.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.spotlight button')!.click()
+    })
+    expect(container.querySelector('.dive-results')?.textContent).toContain('confidence intervals')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.synthesis .chip')!.click()
+    })
+    expect(container.querySelector('.active-passage')?.textContent).toBe(active.chunks[0].text)
+
+    let oldSource!: (value: DeepDiveResponse) => void
+    mocks.infer.mockImplementationOnce(
+      () =>
+        new Promise<DeepDiveResponse>(resolve => {
+          oldSource = resolve
+        }),
+    )
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.spotlight button')!.click()
+    })
 
     await act(async () => {
       const select = container.querySelector<HTMLSelectElement>('select')!
@@ -82,6 +248,46 @@ it('keeps the reader, topic matches, and synthesis scoped to the selected source
     expect(passageList()).toContain(first.chunks[0].text)
     expect(container.querySelector('.synthesis')).toBeNull()
     expect(getAllFromIndex).toHaveBeenLastCalledWith('citations', 'documentId', first.id)
+    await act(async () => {
+      oldSource({
+        status: 'sufficient',
+        message: '',
+        insights: [
+          { heading: 'Old source', claims: [{ text: 'An old source response.', sources: [1] }] },
+        ],
+      })
+    })
+    expect(container.querySelector('.dive-results')).toBeNull()
+
+    let finish!: (value: DeepDiveResponse) => void
+    mocks.infer.mockImplementationOnce(
+      () =>
+        new Promise<DeepDiveResponse>(resolve => {
+          finish = resolve
+        }),
+    )
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.spotlight button')!.click()
+    })
+    expect(finish).toBeDefined()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        query,
+        'new question',
+      )
+      query.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      finish({
+        status: 'sufficient',
+        message: '',
+        insights: [
+          { heading: 'Stale result', claims: [{ text: 'This must not be shown.', sources: [1] }] },
+        ],
+      })
+    })
+    expect(container.querySelector('.dive-results')).toBeNull()
+    expect(container.textContent).not.toContain('This must not be shown.')
   } finally {
     await act(async () => {
       root.unmount()

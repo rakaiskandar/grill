@@ -6,6 +6,8 @@ export async function infer<T>(
   request: ModelRequest<T>,
   allowCloud = request.task === 'synthesis',
 ): Promise<T> {
+  if ((request.images?.length || request.document) && request.task !== 'synthesis')
+    throw new Error('Page images are only supported for Deep Dive synthesis.')
   const config = await routingConfig()
   if (request.task === 'synthesis' && !config.enable_cross_quote_synthesis)
     throw new Error('Cross-quote synthesis is disabled.')
