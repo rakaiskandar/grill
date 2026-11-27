@@ -22,6 +22,7 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
       const { done, value } = await reader.read()
       if (done) break
       if (length < 5) {
+        // The signature may arrive in several chunks; reject HTML before buffering it.
         header.set(value.subarray(0, 5 - length), length)
         if (length + value.length >= 5 && !hasPdfHeader(header)) {
           await reader.cancel()
@@ -47,11 +48,13 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
 export async function extractRemotePdf(url: string, captureTab: () => Promise<RawDocument | null>) {
   try {
     const id = arxivId(url)
+    // Other hosts use the supplied PDF URL directly; only arXiv needs URL rewriting.
     const pdfUrl = id ? 'https://arxiv.org/pdf/' + id : url
     const bytes = await fetchPdf(pdfUrl)
     if (bytes) return await extractPdf(bytes, url, pdfUrl)
   } catch {
     /* Unavailable PDFs fall back to visible content. */
   }
+  // A readable active page can still provide evidence when its PDF request fails.
   return captureTab().catch(() => null)
 }
