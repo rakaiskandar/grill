@@ -64,6 +64,8 @@ Grill reports question-generation errors and keeps the selected passage availabl
 
 Cloud requests have a 20-second timeout for Grill and a 30-second timeout for Deep Dive. If Flash-Lite returns a server error, the client can try Gemini 3.8 Flash once with a 10-second timeout. A timeout offers a manual retry. Requests continue to require App Check.
 
+For local unpacked Chrome testing, `npm run build:unpacked` builds `dist/` in development mode and enables the configured `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`. Register that token in Firebase App Check. `npm run build` remains a production build and requires an authenticated HTTPS `VITE_FIREBASE_APPCHECK_ENDPOINT`; it ignores the debug token. Missing attestation configuration reports the relevant build and configuration steps. Neither build bypasses token verification.
+
 ### Balanced study targets: approved scope
 
 Implementation requested 2026-11-27 after agreement on five complementary study targets: contribution, method or mechanism, evidence, assumption or limitation, and implication or trade-off. Selection applies to captured passages and must not imply that the entire paper was captured or understood. A focus label describes a likely learning target, not a verified scientific classification.

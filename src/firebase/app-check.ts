@@ -14,7 +14,9 @@ export function appCheck() {
       async getToken() {
         const endpoint = import.meta.env.VITE_FIREBASE_APPCHECK_ENDPOINT
         if (!endpoint || new URL(endpoint).protocol !== 'https:')
-          throw new Error('Configure a production App Check provider.')
+          throw new Error(
+            'Cloud AI needs App Check verification. For local Chrome testing, set VITE_FIREBASE_APPCHECK_DEBUG_TOKEN to a registered Firebase debug token, run npm run build:unpacked, and reload the extension. Production builds require VITE_FIREBASE_APPCHECK_ENDPOINT.',
+          )
         const response = await fetch(endpoint, { method: 'POST', credentials: 'include' })
         if (!response.ok) throw new Error('App Check attestation failed.')
         const { token, expireTimeMillis } = await response.json()
