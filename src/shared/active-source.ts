@@ -44,36 +44,66 @@ export async function sendToPage<T>(source: TabSource, type: string): Promise<T 
   const send = () =>
     chrome.tabs.sendMessage(source.tabId, { type, url: source.url }, { frameId: 0 }) as Promise<T>
   try {
-    return await send()
+    const result = await send()
+    if (result !== undefined && result !== null) return result
   } catch {
-    // Existing tabs may predate installation or extension reload.
-    const files = chrome.runtime.getManifest().content_scripts?.[0]?.js
-    if (
-      !files?.length ||
-      (await chrome.tabs.get(source.tabId).catch(() => null))?.url !== source.url
-    )
-      return null
-    try {
-      await chrome.scripting.executeScript({ target: { tabId: source.tabId }, files })
-      // CRXJS's injected loader registers its message listener asynchronously.
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          return await send()
-        } catch {
-          if (attempt < 3) await new Promise(resolve => setTimeout(resolve, 75))
-        }
+    /* Retry after ensuring the content script is present. */
+  }
+  // Existing tabs may predate installation or extension reload.
+  const files = chrome.runtime.getManifest().content_scripts?.[0]?.js
+  if (!files?.length || (await chrome.tabs.get(source.tabId).catch(() => null))?.url !== source.url)
+    return null
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: source.tabId }, files })
+    // CRXJS's injected loader registers its message listener asynchronously.
+    for (let attempt = 0; attempt < 16; attempt++) {
+      try {
+        const result = await send()
+        if (result !== undefined && result !== null) return result
+      } catch {
+        /* The loader may still be importing its bundled module. */
       }
-      return null
-    } catch {
-      return null
+      if (attempt < 15) await new Promise(resolve => setTimeout(resolve, 100))
     }
+    return null
+  } catch {
+    return null
   }
 }
 
 export async function captureSource(source: TabSource) {
   if (!(await canRead(source)))
     throw new Error('Enable file URL access in Chrome extension settings to read this PDF.')
-  const capturePage = () => sendToPage<RawDocument>(source, 'EXTRACT_PAGE')
+  const capturePage = async (): Promise<RawDocument | null> => {
+    const captured = await sendToPage<RawDocument>(source, 'EXTRACT_PAGE')
+    if (captured?.chunks.some(chunk => chunk.text.trim())) return captured
+    // Recover visible text even when the bundled content-script loader failed.
+    try {
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: source.tabId },
+        args: [source.url],
+        func: (expectedUrl: string) => {
+          if (location.href !== expectedUrl || document.contentType === 'application/pdf')
+            return null
+          const body = document.querySelector<HTMLElement>('main, article, [role="main"]')
+          const text = (body?.innerText || document.body?.innerText || '').trim()
+          return text ? { text, title: document.title } : null
+        },
+      })
+      if (!result?.result) return null
+      return {
+        metadata: {
+          id: crypto.randomUUID(),
+          sourceUrl: source.url,
+          title: result.result.title || source.title,
+          authors: [],
+        },
+        chunks: [{ text: result.result.text, locator: { paragraph: 1 } }],
+      }
+    } catch {
+      return null
+    }
+  }
   const type =
     source.url.startsWith('file:') || isPdfUrl(source.url)
       ? null

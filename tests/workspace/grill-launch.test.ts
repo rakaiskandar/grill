@@ -3,11 +3,18 @@ import { getReaderLaunch, grillOnSource, launchGrill } from '../../src/shared/gr
 
 const page = { tabId: 17, url: 'https://paper.test/study', title: 'Study' }
 const pdf = { ...page, url: 'https://paper.test/study.pdf' }
-const sdk = vi.hoisted(() => ({ send: vi.fn(), canRead: vi.fn() }))
+const sdk = vi.hoisted(() => ({
+  send: vi.fn(),
+  canRead: vi.fn(),
+  capture: vi.fn(),
+  ingest: vi.fn(),
+}))
+vi.mock('../../src/storage/library', () => ({ ingest: sdk.ingest }))
 vi.mock('../../src/shared/active-source', async original => ({
   ...(await original<typeof import('../../src/shared/active-source')>()),
   canRead: sdk.canRead,
   sendToPage: sdk.send,
+  captureSource: sdk.capture,
 }))
 
 function mockChrome(url: string) {
@@ -39,8 +46,10 @@ function mockChrome(url: string) {
 }
 
 beforeEach(() => {
-  sdk.send.mockReset()
-  sdk.canRead.mockReset().mockResolvedValue(true)
+  vi.resetAllMocks()
+  sdk.canRead.mockResolvedValue(true)
+  sdk.capture.mockResolvedValue({ chunks: [{ text: 'Source evidence.' }] })
+  sdk.ingest.mockResolvedValue({ documentId: 'captured-doc' })
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -62,10 +71,44 @@ it('uses a tab-bound standalone reader for a native PDF', async () => {
   expect(update.url).toMatch(/^chrome-extension:\/\/grill\/src\/overlay\/index\.html#reader-/)
   expect(api.tabs.create).not.toHaveBeenCalled()
   const token = update.url.split('#reader-')[1]
-  await expect(getReaderLaunch(token)).resolves.toMatchObject({ source: pdf })
+  await expect(getReaderLaunch(token)).resolves.toMatchObject({
+    source: pdf,
+    documentId: 'captured-doc',
+  })
   await expect(getReaderLaunch('wrong-token')).resolves.toBeUndefined()
   api.tabs.getCurrent.mockResolvedValue({ id: 999 })
   await expect(getReaderLaunch(token)).resolves.toBeUndefined()
+})
+
+it('captures an unknown content type before navigating away from the source', async () => {
+  const api = mockChrome(page.url)
+  sdk.send.mockResolvedValue(null)
+  await launchGrill(page)
+  expect(sdk.capture).toHaveBeenCalledWith(page)
+  expect(sdk.ingest).toHaveBeenCalledWith(await sdk.capture.mock.results[0].value)
+  expect(sdk.ingest.mock.invocationCallOrder[0]).toBeLessThan(
+    api.tabs.update.mock.invocationCallOrder[0],
+  )
+  const token = api.tabs.update.mock.calls[0][1].url.split('#reader-')[1]
+  await expect(getReaderLaunch(token)).resolves.toMatchObject({ documentId: 'captured-doc' })
+})
+
+it('keeps the source tab available when capture fails', async () => {
+  const api = mockChrome(page.url)
+  sdk.send.mockResolvedValue(null)
+  sdk.capture.mockRejectedValue(new Error('No readable text was available on this tab.'))
+  await expect(launchGrill(page)).rejects.toThrow('No readable text')
+  expect(api.tabs.update).not.toHaveBeenCalled()
+  expect(api.storage.session.set).not.toHaveBeenCalled()
+})
+
+it('reuses a saved capture when the content script is unavailable', async () => {
+  const api = mockChrome(page.url)
+  sdk.send.mockResolvedValue(null)
+  await launchGrill(page, 'saved-doc')
+  expect(sdk.capture).not.toHaveBeenCalled()
+  const token = api.tabs.update.mock.calls[0][1].url.split('#reader-')[1]
+  await expect(getReaderLaunch(token)).resolves.toMatchObject({ documentId: 'saved-doc' })
 })
 
 it('focuses the original tab when Grill is launched from a saved document', async () => {

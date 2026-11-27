@@ -20,7 +20,8 @@ export async function launchGrill(source: TabSource, savedDocumentId?: string) {
   if (webpage && (await sendToPage<boolean>(source, 'OPEN_OVERLAY'))) return
 
   let documentId = savedDocumentId
-  if (webpage && !documentId) documentId = (await ingest(await captureSource(source))).documentId
+  // Preserve the source before navigating, including when content-type detection failed.
+  if (!documentId) documentId = (await ingest(await captureSource(source))).documentId
   if ((await chrome.tabs.get(source.tabId)).url !== source.url) {
     throw new Error('The source tab has moved. Reopen Grill Me from the source.')
   }

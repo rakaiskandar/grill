@@ -121,7 +121,6 @@ function Overlay() {
   return (
     <main className="standalone-reader">
       <div className="actions">
-        <button onClick={() => history.back()}>Back to source</button>
         {!open && <button onClick={() => setOpen(true)}>Grill Me</button>}
       </div>
       {reader && (

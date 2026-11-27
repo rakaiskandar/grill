@@ -34,6 +34,8 @@ Firebase AI Logic requests default to `gemini-3.5-flash-lite` through the Gemini
 
 ### Capture, indexing, and reading
 
+Treat missing content-script replies as unavailable capture, with bounded retries for the asynchronously loaded bundled script. Before replacing the source tab with the standalone Grill reader, capture and persist the source even when content-type detection is unavailable. Abort navigation on capture failure so the original page remains available for retry; reuse a supplied saved capture without recapturing.
+
 Build the extraction copy in a detached document, copying safe attributes and text instead of cloning publisher elements with executable handlers. Never copy on* attributes, JavaScript URLs, embedded documents, executable scripts or resource-loading attributes into the document passed to Readability. Read bibliographic metadata from the source before filtering, retain math scripts as text evidence, and leave the original page unchanged. The MV3 CSP remains unchanged.
 
 Prefer documentation containers before Readability. Wait up to 600 ms for a sparse SPA body, remove navigation and other chrome, and serialize headings, fenced code with language tags, and Markdown tables to plain text. Academic metadata takes priority, followed by Open Graph, headings, JSON-LD, and site or hostname fallbacks. Store a year for generic sources and use headings as locators.
