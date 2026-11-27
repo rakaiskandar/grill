@@ -13,15 +13,19 @@
   },
   "permissions": ["storage", "activeTab", "tabs", "identity", "scripting"],
   "host_permissions": ["<all_urls>"],
-  "content_scripts": [{
-    "matches": ["http://*/*", "https://*/*"],
-    "js": ["src/content/content-extractor.ts"]
-  }],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["src/content/content-extractor.ts"]
+    }
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
-  "web_accessible_resources": [{
-    "resources": ["src/overlay/index.html", "vendor/pdf.worker.mjs", "sql-wasm.wasm"],
-    "matches": ["http://*/*", "https://*/*"]
-  }]
+  "web_accessible_resources": [
+    {
+      "resources": ["src/overlay/index.html", "vendor/pdf.worker.mjs", "sql-wasm.wasm"],
+      "matches": ["http://*/*", "https://*/*"]
+    }
+  ]
 }
