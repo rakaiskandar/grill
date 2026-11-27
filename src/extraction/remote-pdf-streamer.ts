@@ -6,13 +6,33 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
   const response = await fetch(url, { credentials: 'include', signal })
   if (!response.ok) {
     await response.body?.cancel()
-    return null
+    const status = 'HTTP ' + response.status
+    if (response.status === 401 || response.status === 403)
+      throw new Error(
+        'The source server denied PDF access (' +
+          status +
+          '). Download the PDF, open the local file in Chrome, and enable file URL access for Grill in extension settings.',
+      )
+    if (response.status === 429)
+      throw new Error(
+        'The source server is limiting PDF requests (' +
+          status +
+          '). Wait before retrying, or download the PDF and open it locally with file URL access enabled for Grill.',
+      )
+    throw new Error(
+      'The PDF request failed (' + status + '). Try again later or open a downloaded copy.',
+    )
   }
+
   // Chrome file URLs may have no streaming response body.
   const reader = response.body?.getReader()
   if (!reader) {
     const bytes = new Uint8Array(await response.arrayBuffer())
-    return hasPdfHeader(bytes) ? bytes : null
+    if (!hasPdfHeader(bytes))
+      throw new Error(
+        'The source did not return a valid PDF file. It may have returned an HTML access or verification page. Download the PDF and open it locally with file URL access enabled for Grill.',
+      )
+    return bytes
   }
   const header = new Uint8Array(5)
   let length = 0
@@ -26,7 +46,9 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
         header.set(value.subarray(0, 5 - length), length)
         if (length + value.length >= 5 && !hasPdfHeader(header)) {
           await reader.cancel()
-          return null
+          throw new Error(
+            'The source did not return a valid PDF file. It may have returned an HTML access or verification page. Download the PDF and open it locally with file URL access enabled for Grill.',
+          )
         }
       }
       length += value.length
@@ -35,7 +57,10 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
   } finally {
     reader.releaseLock()
   }
-  if (length < 5) return null
+  if (length < 5)
+    throw new Error(
+      'The PDF response was empty or incomplete. Try again or open a downloaded copy.',
+    )
   const bytes = new Uint8Array(length)
   let offset = 0
   for (const part of parts) {
@@ -46,6 +71,7 @@ export async function fetchPdf(url: string, signal?: AbortSignal) {
 }
 
 export async function extractRemotePdf(url: string, captureTab: () => Promise<RawDocument | null>) {
+  let failure: unknown
   try {
     const id = arxivId(url)
     // Other hosts use the supplied PDF URL directly; only arXiv needs URL rewriting.
@@ -75,9 +101,17 @@ export async function extractRemotePdf(url: string, captureTab: () => Promise<Ra
       }
       return doc
     }
-  } catch {
-    /* Unavailable PDFs fall back to visible content. */
+  } catch (error) {
+    failure = error
   }
   // A readable active page can still provide evidence when its PDF request fails.
-  return captureTab().catch(() => null)
+  const captured = await captureTab().catch(() => null)
+  if (captured?.chunks.some(chunk => chunk.text.trim())) return captured
+  if (failure)
+    throw new Error(
+      'Grill could not read the PDF. ' +
+        (failure instanceof Error ? failure.message : String(failure)),
+      { cause: failure },
+    )
+  return null
 }
