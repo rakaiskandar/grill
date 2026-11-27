@@ -11,6 +11,7 @@ import type { StoredDocument } from '../storage/db'
 import { locator } from '../storage/library'
 
 function pdfMatches(items: BoundingBoxItem[], citations: GroundedCitation[]) {
+  // Match against the same reading order used during extraction.
   const ordered = orderPdfRows(items).flat()
   let text = ''
   const ranges = ordered.map(item => {
@@ -24,13 +25,17 @@ function pdfMatches(items: BoundingBoxItem[], citations: GroundedCitation[]) {
     const start = text.indexOf(quote)
     if (start < 0) continue
     const end = start + quote.length
-    for (const range of ranges) if (range.start < end && range.end > start) marked.add(range.item)
+    for (const range of ranges) {
+      if (range.start < end && range.end > start) marked.add(range.item)
+    }
   }
   return [...marked]
 }
 
 function PdfReader({ source, selected, matches }: {
-  source: StoredDocument; selected?: GroundedCitation; matches: GroundedCitation[]
+  source: StoredDocument
+  selected?: GroundedCitation
+  matches: GroundedCitation[]
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
   const [page, setPage] = useState(selected?.locator.page ?? 1)
@@ -48,12 +53,20 @@ function PdfReader({ source, selected, matches }: {
       if (!bytes) throw new Error('This PDF could not be reopened.')
       if (controller.signal.aborted) return
       task = await openPdf(bytes)
-      if (controller.signal.aborted) { await task.destroy(); return }
+      if (controller.signal.aborted) {
+        await task.destroy()
+        return
+      }
       const document = await task.promise
       if (!controller.signal.aborted) setPdf(document)
     }
-    void load().catch(e => { if (!controller.signal.aborted) setError(String(e)) })
-    return () => { controller.abort(); if (task) void task.destroy().catch(() => undefined) }
+    void load().catch(e => {
+      if (!controller.signal.aborted) setError(String(e))
+    })
+    return () => {
+      controller.abort()
+      if (task) void task.destroy().catch(() => undefined)
+    }
   }, [source])
 
   useEffect(() => {
@@ -85,8 +98,14 @@ function PdfReader({ source, selected, matches }: {
           width: 100 * Math.abs(x2 - x1) / viewport.width, height: 100 * Math.abs(y2 - y1) / viewport.height }
       }))
     }
-    void draw(pdf).catch(e => { if (active) setError(String(e)) })
-    return () => { active = false; render?.cancel() }
+    void draw(pdf).catch(e => {
+      if (active) setError(String(e))
+    })
+    return () => {
+      // Ignore late page results before cancelling the render task.
+      active = false
+      render?.cancel()
+    }
   }, [pdf, page, matches, selected, source.id])
 
   useEffect(() => {

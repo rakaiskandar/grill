@@ -16,7 +16,12 @@ export class SocraticSession {
     this.state = { phase: 'questioning', question: originalQuestion, turns: [], probes: 0 }
   }
 
-  private set(state: SessionState) { this.state = state; this.changed(state) }
+  private set(state: SessionState) {
+    this.state = state
+    this.changed(state)
+  }
+
+  // Invalidate pending evaluations when the reader leaves or marks the claim understood.
   cancel() { this.version++ }
 
   markUnderstood() {
@@ -26,13 +31,19 @@ export class SocraticSession {
 
   async answer(input: string) {
     const prior = this.state
-    if (!['questioning', 'probing'].includes(prior.phase) || !input.trim()) return
+    const answer = input.trim()
+    if (!['questioning', 'probing'].includes(prior.phase) || !answer) return
     const version = ++this.version
-    const turns = [...prior.turns, { question: prior.question, answer: input.trim() }]
+    const turns = [...prior.turns, { question: prior.question, answer }]
     this.set({ ...prior, phase: 'evaluating' })
     let result
-    try { result = await this.generate(evaluationPrompt(this.citation.text, turns)) }
-    catch (error) { if (version !== this.version) return; this.set(prior); throw error }
+    try {
+      result = await this.generate(evaluationPrompt(this.citation.text, turns))
+    } catch (error) {
+      if (version !== this.version) return
+      this.set(prior)
+      throw error
+    }
     if (version !== this.version) return
     if (result.verdict === 'mastered') this.set({ ...prior, turns, phase: 'mastered' })
     else if (result.verdict === 'partial_probing' && prior.probes < 2 && result.probe_question) {
@@ -57,9 +68,13 @@ export class SocraticSession {
     try {
       const tx = (await openGrillDB()).transaction(['cards', 'citations'], 'readwrite')
       await Promise.all([tx.objectStore('citations').put(this.citation), tx.objectStore('cards').put(card), tx.done])
+      // Notify listeners and show success only after the transaction commits.
       notifyDeckChange(card.id)
       if (this.version === version) this.set({ ...this.state, phase: 'cardGenerated' })
-    } catch (error) { if (this.version === version) throw error }
-    finally { this.saving = false }
+    } catch (error) {
+      if (this.version === version) throw error
+    } finally {
+      this.saving = false
+    }
   }
 }
