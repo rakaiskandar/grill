@@ -31,11 +31,22 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         : []),
     ],
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           popup: resolve('src/popup/index.html'),
           overlay: resolve('src/overlay/index.html'),
           workspace: resolve('src/workspace/index.html'),
+        },
+        onLog(level, log, defaultHandler) {
+          // These extension pages are client-only; React Server Component boundaries do not apply.
+          if (
+            level === 'warn' &&
+            log.code === 'MODULE_LEVEL_DIRECTIVE' &&
+            log.message.includes('"use client"') &&
+            /[/\\]node_modules[/\\]lucide-react[/\\]/.test(log.id ?? log.loc?.file ?? '')
+          )
+            return
+          defaultHandler(level, log)
         },
       },
     },

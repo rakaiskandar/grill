@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { onAuthStateChanged, signOut } from 'firebase/auth/web-extension'
 import { firebaseAuth, signIn } from '../firebase/auth'
 import { refreshRoutingConfig } from '../firebase/remote-config'
-import { startSync } from '../firebase/sync-engine'
 
 export function DeckSync() {
   const [signedIn, setSignedIn] = useState(false)
@@ -26,7 +25,12 @@ export function DeckSync() {
       const report = (e: Error) => {
         if (!next.signal.aborted) setError(e.message)
       }
-      if (user) void startSync(user.uid, next.signal, report).catch(report)
+      if (user)
+        void import('../firebase/sync-engine')
+          .then(({ startSync }) => {
+            if (!next.signal.aborted) return startSync(user.uid, next.signal, report)
+          })
+          .catch(report)
     }
     const stop = onAuthStateChanged(auth, connect)
     const online = () => connect(auth.currentUser)

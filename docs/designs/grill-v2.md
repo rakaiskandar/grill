@@ -32,6 +32,10 @@ Vite builds three HTML entries. The popup uses the active tab ID and captures it
 
 Firebase AI Logic requests default to `gemini-3.5-flash-lite` through the Gemini Developer API. Remote Config normalizes legacy model defaults to that model and preserves other configured models and the `max_local_tokens` routing threshold. The popup reports the configured cloud model. Deep Dive sends numbered passages to the model for synthesis and resolves the numbers in the returned summary against the supplied passages. Extension code, the PDF.js worker, and the existing export assets are bundled locally.
 
+### Build and optional sync
+
+Build optimization keeps the existing lazy DeckSync entry, but imports the Firestore sync engine only after authentication reports a signed-in user. Guard delayed imports with the connection's abort signal so sign-out or unmount cannot start a stale sync. Keep the default chunk-size warning threshold. The Vite Rolldown log handler ignores only `MODULE_LEVEL_DIRECTIVE` warnings for Lucide React's `"use client"` directive, because all extension UI entries run on the client. Forward every other log unchanged. Keep all generated chunks and workers packaged locally under the existing MV3 CSP.
+
 ### Capture, indexing, and reading
 
 Treat missing content-script replies as unavailable capture, with bounded retries for the asynchronously loaded bundled script. Before replacing the source tab with the standalone Grill reader, capture and persist the source even when content-type detection is unavailable. Abort navigation on capture failure so the original page remains available for retry; reuse a supplied saved capture without recapturing.
