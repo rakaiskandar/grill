@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { ingest, loadReferences } from '../../src/storage/library'
+import { ingest, loadReferences, rankCitations } from '../../src/storage/library'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 import type { GroundedCitation } from '../../src/extraction/types'
 import type { StoredDocument } from '../../src/storage/db'
@@ -92,4 +92,15 @@ it('caps and deduplicates legacy References passages and prefers the bounded cap
   expect(legacyPassages).toHaveLength(60)
   expect(legacyPassages.slice(0, 2)).toEqual([original, citations[4]])
   expect(citations).toHaveLength(1104)
+})
+
+it('carries study focus alongside the original citation identity and evidence', () => {
+  const source = { id: 'paper', title: 'Paper', authors: [], sourceUrl: 'https://paper.test' }
+  const citation = makeCitation(
+    source,
+    { text: 'We assume a fixed budget.', locator: { page: 4 } },
+    [],
+  )
+  expect(rankCitations([citation])).toEqual([{ ...citation, score: 0, focus: 'limitation' }])
+  expect(citation).not.toHaveProperty('focus')
 })

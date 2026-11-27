@@ -82,7 +82,7 @@ it.each([
 })
 it('splits large excerpts into bounded contexts and ignores blank chunks', () => {
   const ranked = rankQuotes([
-    { text: 'word '.repeat(601), locator: { page: 1 } },
+    { text: Array.from({ length: 601 }, (_, i) => 'word' + i).join(' '), locator: { page: 1 } },
     { text: ' ', locator: {} },
   ])
   expect(ranked.map(q => q.text.split(' ').length)).toEqual([200, 200, 201])

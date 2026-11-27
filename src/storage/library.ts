@@ -1,15 +1,15 @@
 import { chunkParagraphs, hashText, MAX_CHUNKS_PER_DOC, normalizeText } from '../extraction/chunker'
 import { citationKey, makeCitation } from '../extraction/metadata-parser'
 import type { GroundedCitation, Paper, RawDocument } from '../extraction/types'
-import { rankQuotes } from '../session/quote-triager'
+import { rankQuotes, type StudyFocus } from '../session/quote-triager'
 import { openGrillDB } from '../storage/db'
 
-export type RankedCitation = GroundedCitation & { score: number }
+export type RankedCitation = GroundedCitation & { score: number; focus?: StudyFocus }
 
 export function rankCitations(rows: GroundedCitation[]): RankedCitation[] {
   return rankQuotes(rows).flatMap(quote => {
     const citation = rows.find(row => row.text === quote.text)
-    return citation ? [{ ...citation, score: quote.score }] : []
+    return citation ? [{ ...citation, score: quote.score, focus: quote.focus }] : []
   })
 }
 

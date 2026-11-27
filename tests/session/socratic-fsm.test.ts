@@ -151,10 +151,10 @@ it('removes reference-only lines and citation numbers from scoring', () => {
     'Smith et al. (Author, 2020)',
     'A claim yields 12% (Author, 2020) [5].',
   ].map(text => ({ text, locator: {} }))
-  expect(rankQuotes(quotes)).toEqual([{ ...quotes[2], score: 4.5 }])
+  expect(rankQuotes(quotes)).toEqual([{ ...quotes[2], score: 4.5, focus: 'evidence' }])
 })
 
-it('ranks five excerpts by glossary occurrences, metrics and causal words', () => {
+it('retains glossary, metric and causal signal scores for fallback ranking', () => {
   const quotes = ['empty', 'ML yields 20% because C++', 'MLP', '2', '3', '4', '5'].map(text => ({
     text,
     locator: {},
