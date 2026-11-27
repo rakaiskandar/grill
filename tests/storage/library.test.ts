@@ -104,3 +104,24 @@ it('carries study focus alongside the original citation identity and evidence', 
   expect(rankCitations([citation])).toEqual([{ ...citation, score: 0, focus: 'limitation' }])
   expect(citation).not.toHaveProperty('focus')
 })
+
+it('ranks topic evidence over partial matches and ignores title-only matches', async () => {
+  const paper = {
+    id: 'paper',
+    title: 'Reinforcement learning',
+    authors: [],
+    sourceUrl: 'https://paper.test',
+  }
+  const row = (text: string, paragraph: number) =>
+    makeCitation(paper, { text, locator: { paragraph } }, [])
+  const unrelated = row('We describe the hardware configuration.', 1)
+  const partial = row('Learning from examples improves accuracy.', 2)
+  const relevant = row('Reinforcement learning optimizes rewards through interaction.', 3)
+  const getAllFromIndex = vi.fn().mockResolvedValue([unrelated, partial, relevant])
+  sdk.open.mockResolvedValue({ getAllFromIndex })
+  expect(await searchCitations('what is reinforcement learning', paper.id)).toEqual([
+    relevant,
+    partial,
+  ])
+  expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', paper.id)
+})

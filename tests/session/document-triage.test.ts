@@ -54,6 +54,20 @@ function setup() {
   vi.stubGlobal('fetch', fetcher)
   return fetcher
 }
+it('supplements PDF authors with arXiv landing metadata while retaining PDF locators', async () => {
+  setup().mockImplementation(
+    async (url: string) =>
+      new Response(
+        url.includes('/abs/')
+          ? '<meta name="citation_title" content="Policy research"><meta name="citation_author" content="Ada Researcher">'
+          : '%PDF-content',
+      ),
+  )
+  const result = await extractRemotePdf('https://arxiv.org/pdf/2401.00001', vi.fn())
+  expect(result?.metadata).toMatchObject({ title: 'Policy research', authors: ['Ada Researcher'] })
+  expect(result?.chunks[0].locator.page).toBe(1)
+  expect(result?.pdfBytes).toBeTruthy()
+})
 it('scores remote and local PDF passages and keeps their original page locator', async () => {
   const fetcher = setup()
   fetcher.mockImplementation(async () => new Response('%PDF-content'))

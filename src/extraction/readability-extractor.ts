@@ -57,17 +57,51 @@ function blockText(node: Element) {
   return node.textContent?.trim() ?? ''
 }
 
+function inertCopy(doc: Document) {
+  const copy = doc.implementation.createHTMLDocument('')
+  function transfer(node: Node): Node | null {
+    if (node.nodeType === 3) return copy.createTextNode(node.nodeValue ?? '')
+    if (node.nodeType !== 1) return null
+    const element = node as Element
+    if (
+      element.matches('iframe,frame,object,embed,link,style') ||
+      element.matches('script:not([type^="math/tex"])')
+    )
+      return null
+    const clean = copy.createElementNS(element.namespaceURI, element.localName)
+    for (const name of element.getAttributeNames()) {
+      const value = element.getAttribute(name) ?? ''
+      if (/^(on|src$|srcset$|style$)/i.test(name) || /^\s*javascript:/i.test(value)) continue
+      clean.setAttribute(name, value)
+    }
+    for (const child of element.childNodes) {
+      const safe = transfer(child)
+      if (safe) clean.appendChild(safe)
+    }
+    return clean
+  }
+  const root = transfer(doc.documentElement)
+  if (root) {
+    copy.removeChild(copy.documentElement)
+    copy.appendChild(root)
+  }
+  return copy
+}
+
 export function extractPage(doc: Document, url = doc.URL): RawDocument {
   const metadata = htmlMetadata(doc, url)
-  const copy = doc.cloneNode(true) as Document
-  for (const element of copy.querySelectorAll('*')) {
-    for (const name of element.getAttributeNames())
-      if (/^on/i.test(name)) element.removeAttribute(name)
-  }
+  const copy = inertCopy(doc)
   preserveMath(copy)
   copy.querySelectorAll(chromeElements).forEach(node => node.remove())
+  const academic = copy.querySelector('article.ltx_document, .ltx_document')
+  academic
+    ?.querySelectorAll(
+      '.ltx_authors, .ltx_title_document, .ltx_bibliography, .ltx_acknowledgements, .ltx_role_affiliation, .ltx_role_address, .ltx_role_email, .ltx_note, .ltx_page_navbar',
+    )
+    .forEach(node => node.remove())
   const main = copy.querySelector('main')
   const docs =
+    academic ??
     copy.querySelector('main article, .markdown-body, .theme-doc-markdown, [data-docs-content]') ??
     (main?.querySelector('pre code') ? main : null)
   const article = docs

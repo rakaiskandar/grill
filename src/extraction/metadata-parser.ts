@@ -56,7 +56,11 @@ export function htmlMetadata(doc: Document, url: string) {
       return []
     }
   })
-  const authors = values('citation_author', 'dc.creator', 'author')
+  const visibleAuthors = [...doc.querySelectorAll('.ltx_authors .ltx_personname, .authors a')]
+    .map(node => node.textContent?.trim() ?? '')
+    .filter(Boolean)
+  const authors = values('citation_author', 'dc.creator', 'dc.creator.personalname', 'author')
+  if (!authors.length) authors.push(...visibleAuthors)
   const structuredAuthors = records.flatMap(record => names(record.author))
   const publisher =
     records.flatMap(record => names(record.publisher))[0] || values('og:site_name')[0]

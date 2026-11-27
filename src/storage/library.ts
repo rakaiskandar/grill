@@ -113,18 +113,27 @@ export async function loadReferences() {
 }
 
 export async function searchCitations(query: string, documentId: string) {
-  const terms = tokens(query)
+  const terms = tokens(query).filter(
+    term =>
+      !/^(a|an|the|what|is|are|of|in|on|for|to|and|about|how|does|do|can|with|me|show|find)$/.test(
+        term,
+      ),
+  )
   const citations = await (
     await openGrillDB()
   ).getAllFromIndex('citations', 'documentId', documentId)
   if (!terms.length) return boundedPassages(citations)
-  return boundedPassages(
-    citations.filter(row => {
-      const title = row.paperTitle.normalize('NFKC').toLowerCase()
-      const topics = new Set(row.topics.length ? row.topics : tokens(row.text))
-      return terms.every(term => topics.has(term) || title.includes(term))
-    }),
-  )
+  const phrase = terms.join(' ')
+  return boundedPassages(citations)
+    .map(row => {
+      const text = tokens(row.text + ' ' + (row.locator.section ?? ''))
+      const coverage = terms.filter(term => text.includes(term)).length / terms.length
+      const exact = tokens(row.text).join(' ').includes(phrase)
+      return { row, score: coverage + Number(exact) }
+    })
+    .filter(hit => hit.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(hit => hit.row)
 }
 
 export function locator(c: GroundedCitation) {

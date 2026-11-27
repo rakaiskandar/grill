@@ -1,4 +1,4 @@
-import { arxivId } from './metadata-parser'
+import { arxivId, htmlMetadata } from './metadata-parser'
 import { extractPdf, hasPdfHeader } from './pdf-worker-bridge'
 import type { RawDocument } from './types'
 
@@ -51,7 +51,30 @@ export async function extractRemotePdf(url: string, captureTab: () => Promise<Ra
     // Other hosts use the supplied PDF URL directly; only arXiv needs URL rewriting.
     const pdfUrl = id ? 'https://arxiv.org/pdf/' + id : url
     const bytes = await fetchPdf(pdfUrl)
-    if (bytes) return await extractPdf(bytes, url, pdfUrl)
+    if (bytes) {
+      const doc = await extractPdf(bytes, url, pdfUrl)
+      if (id) {
+        try {
+          const response = await fetch('https://arxiv.org/abs/' + id, {
+            signal: AbortSignal.timeout(5000),
+          })
+          if (response.ok) {
+            const landing = new DOMParser().parseFromString(await response.text(), 'text/html')
+            if (landing.querySelector('meta[name="citation_title"], .authors a')) {
+              const metadata = htmlMetadata(landing, url)
+              if (!metadata.organization && metadata.authors.length)
+                doc.metadata.authors = metadata.authors
+              if (metadata.title !== url) doc.metadata.title = metadata.title
+              doc.metadata.year ??= metadata.year
+              doc.metadata.doi ??= metadata.doi
+            }
+          }
+        } catch {
+          /* Keep the parsed PDF when optional metadata is unavailable. */
+        }
+      }
+      return doc
+    }
   } catch {
     /* Unavailable PDFs fall back to visible content. */
   }

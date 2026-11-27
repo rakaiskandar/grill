@@ -2,6 +2,7 @@
 
 - **Author** rakaiskandar
 - **Date** 2026-11-24
+- **Updated** 2026-11-27
 - **Status** Implementation specification
 - **Predecessor** [grill v1](grill.md)
 
@@ -33,7 +34,11 @@ Firebase AI Logic requests default to `gemini-3.5-flash-lite` through the Gemini
 
 ### Capture, indexing, and reading
 
+Build the extraction copy in a detached document, copying safe attributes and text instead of cloning publisher elements with executable handlers. Never copy on* attributes, JavaScript URLs, embedded documents, executable scripts or resource-loading attributes into the document passed to Readability. Read bibliographic metadata from the source before filtering, retain math scripts as text evidence, and leave the original page unchanged. The MV3 CSP remains unchanged.
+
 Prefer documentation containers before Readability. Wait up to 600 ms for a sparse SPA body, remove navigation and other chrome, and serialize headings, fenced code with language tags, and Markdown tables to plain text. Academic metadata takes priority, followed by Open Graph, headings, JSON-LD, and site or hostname fallbacks. Store a year for generic sources and use headings as locators.
+
+The existing local topic search ranks passage text and section headings by query-term coverage and phrase matches within the selected document. Paper titles alone must not match all passages. Ignore common query filler words. This local ranking does not infer concepts absent from the source text; the approved explanation scope below extends this behavior. arXiv PDF capture supplements missing bibliographic fields from the abstract landing page without replacing PDF bytes or page locators. Recognized academic HTML containers exclude author blocks, affiliations, bibliography, navigation, and acknowledgments before chunking; metadata is read before filtering.
 
 Check `%PDF-` before parsing local or remote PDF bytes. Fall back to DOM capture if a remote fetch yields a challenge or an access error. Order page text spatially by column, remove front matter when a first-page heading identifies the body, and stop body extraction at end-matter headings. Filter citation-heavy lines out of the ranking features and keep original passage text for display and citation. Store the captured PDF bytes with the source. To highlight a passage in the reader, match the stored quote against the selected page's text items and paint highlights over page coordinates.
 

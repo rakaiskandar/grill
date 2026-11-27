@@ -3,20 +3,45 @@ import { Readability } from '@mozilla/readability'
 import { formatCitation } from '../../src/storage/library'
 import { extractPage, waitForPageText } from '../../src/extraction/readability-extractor'
 
-it('removes publisher event attributes on the copy before Readability rewrites the DOM', () => {
+it('reads arXiv HTML authors before excluding front matter and bibliography', () => {
   const doc = new DOMParser().parseFromString(
-    '<article onclick="return false"><p>Original claim.</p></article>',
+    `<article class="ltx_document">
+    <h1 class="ltx_title_document">Learning policies</h1>
+    <div class="ltx_authors"><span class="ltx_personname">Ada Researcher</span><p>University affiliation</p></div>
+    <section><h2>Introduction</h2><p>Agents learn policies by maximizing rewards.</p></section>
+    <section class="ltx_bibliography"><h2>References</h2><p>Other paper 2024.</p></section>
+    </article>`,
     'text/html',
   )
-  const copy = doc.cloneNode(true) as Document
-  const clone = vi.spyOn(doc, 'cloneNode').mockReturnValue(copy)
+  const result = extractPage(doc, 'https://arxiv.org/html/2401.00001')
+  expect(result.metadata.authors).toEqual(['Ada Researcher'])
+  expect(result.chunks.map(row => row.text)).toEqual([
+    'Agents learn policies by maximizing rewards.',
+  ])
+  expect(doc.querySelector('.ltx_bibliography')).toBeTruthy()
+})
+
+it('never clones publisher handlers or resource attributes into the Readability document', () => {
+  const doc = new DOMParser().parseFromString(
+    '<article onclick="return false"><img src="https://paper.test/pixel" onerror="alert(1)"><p>Original claim.</p><script>alert(1)</script></article>',
+    'text/html',
+  )
+  const originalClone = Document.prototype.cloneNode
+  const clone = vi.spyOn(Document.prototype, 'cloneNode').mockImplementation(function (
+    this: Document,
+    deep?: boolean,
+  ) {
+    expect(this).not.toBe(doc)
+    expect(this.querySelector('[onclick], [onerror], [src], script')).toBeNull()
+    return originalClone.call(this, deep)
+  })
   const parse = vi.spyOn(Readability.prototype, 'parse').mockImplementationOnce(() => {
-    expect(copy.querySelector('[onclick]')).toBeNull()
     return null
   })
   try {
     expect(extractPage(doc).chunks[0].text).toBe('Original claim.')
     expect(doc.querySelector('[onclick]')).toBeTruthy()
+    expect(doc.querySelector('img')?.getAttribute('src')).toBe('https://paper.test/pixel')
     expect(parse).toHaveBeenCalledOnce()
   } finally {
     parse.mockRestore()
