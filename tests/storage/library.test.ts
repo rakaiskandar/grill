@@ -1,11 +1,128 @@
 import { expect, it, vi } from 'vitest'
-import { ingest, loadReferences, rankCitations } from '../../src/storage/library'
+import {
+  deleteReference,
+  ingest,
+  loadReferences,
+  rankCitations,
+  searchCitations,
+} from '../../src/storage/library'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 import type { GroundedCitation } from '../../src/extraction/types'
 import type { StoredDocument } from '../../src/storage/db'
 
 const sdk = vi.hoisted(() => ({ open: vi.fn() }))
 vi.mock('../../src/storage/db', () => ({ openGrillDB: sdk.open }))
+
+it('carries study focus alongside the original citation identity and evidence', () => {
+  const source = { id: 'paper', title: 'Paper', authors: [], sourceUrl: 'https://paper.test' }
+  const citation = makeCitation(
+    source,
+    { text: 'We assume a fixed budget.', locator: { page: 4 } },
+    [],
+  )
+  expect(rankCitations([citation])).toEqual([{ ...citation, score: 0, focus: 'limitation' }])
+  expect(citation).not.toHaveProperty('focus')
+})
+
+function deletionStore(
+  cards: { documentId: string; citationId: string; archived?: boolean }[] = [],
+) {
+  const base = { title: 'Paper', authors: [], chunks: [], pdfBytes: new Blob(['PDF']) }
+  const documents = [
+    { ...base, id: 'old', sourceUrl: 'https://paper.test/current#old' },
+    { ...base, id: 'current', sourceUrl: 'https://paper.test/current' },
+    { ...base, id: 'other', sourceUrl: 'https://paper.test/other' },
+  ]
+  const citations = documents.flatMap(doc =>
+    Array.from({ length: 15 }, (_, i) =>
+      makeCitation(doc, { text: 'Passage ' + i, locator: { paragraph: i + 1 } }, []),
+    ),
+  )
+  const documentDelete = vi.fn(async () => undefined)
+  const citationDelete = vi.fn(async () => undefined)
+  const stores = {
+    documents: { getAll: async () => documents, delete: documentDelete },
+    citations: {
+      index: () => ({
+        getAll: async (id: string) => citations.filter(row => row.documentId === id),
+      }),
+      delete: citationDelete,
+    },
+    cards: { getAll: async () => cards },
+  }
+  let commit!: () => void
+  const done = new Promise<void>(resolve => {
+    commit = resolve
+  })
+  const transaction = vi.fn(() => ({
+    objectStore: (name: keyof typeof stores) => stores[name],
+    done,
+  }))
+  sdk.open.mockResolvedValue({ transaction })
+  return { documentDelete, citationDelete, transaction, citations, commit }
+}
+
+it('deletes every capture and all passages for a grouped source and waits for commit', async () => {
+  const store = deletionStore()
+  let finished = false
+  const running = deleteReference('current').then(() => {
+    finished = true
+  })
+  await vi.waitFor(() => expect(store.citationDelete).toHaveBeenCalledTimes(30))
+  expect(finished).toBe(false)
+  expect(store.transaction).toHaveBeenCalledWith(['documents', 'citations', 'cards'], 'readwrite')
+  expect(store.documentDelete.mock.calls).toEqual([['old'], ['current']])
+  expect(store.citationDelete).not.toHaveBeenCalledWith(store.citations[30].id)
+  store.commit()
+  await running
+  expect(finished).toBe(true)
+})
+
+it.each(['document', 'citation'])(
+  'deletes the captured source while retaining an archived card citation linked by %s',
+  async link => {
+    const cards = [
+      { documentId: link === 'document' ? 'old' : 'legacy', citationId: '', archived: true },
+    ]
+    const store = deletionStore(cards)
+    cards[0].citationId = store.citations[0].id
+    store.commit()
+    await deleteReference('current')
+    expect(store.documentDelete.mock.calls).toEqual([['old'], ['current']])
+    expect(store.citationDelete).toHaveBeenCalledTimes(29)
+    expect(store.citationDelete).not.toHaveBeenCalledWith(store.citations[0].id)
+    expect(cards[0].archived).toBe(true)
+  },
+)
+
+it('treats an already deleted reference as a no-op', async () => {
+  const store = deletionStore()
+  store.commit()
+  await deleteReference('missing')
+  expect(store.documentDelete).not.toHaveBeenCalled()
+  expect(store.citationDelete).not.toHaveBeenCalled()
+})
+
+it('ranks topic evidence over partial matches and ignores title-only matches', async () => {
+  const paper = {
+    id: 'paper',
+    title: 'Reinforcement learning',
+    authors: [],
+    sourceUrl: 'https://paper.test',
+  }
+  const row = (text: string, paragraph: number) =>
+    makeCitation(paper, { text, locator: { paragraph } }, [])
+  const unrelated = row('We describe the hardware configuration.', 1)
+  const partial = row('Learning from examples improves accuracy.', 2)
+  const relevant = row('Reinforcement learning optimizes rewards through interaction.', 3)
+  const getAllFromIndex = vi.fn().mockResolvedValue([unrelated, partial, relevant])
+  sdk.open.mockResolvedValue({ getAllFromIndex })
+  expect(await searchCitations('what is reinforcement learning', paper.id)).toEqual([
+    relevant,
+    partial,
+  ])
+  expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', paper.id)
+})
 
 it('reuses a committed document and citation when a tab reopens or switches fragments', async () => {
   const documents = new Map<string, StoredDocument>()
@@ -92,36 +209,4 @@ it('caps and deduplicates legacy References passages and prefers the bounded cap
   expect(legacyPassages).toHaveLength(60)
   expect(legacyPassages.slice(0, 2)).toEqual([original, citations[4]])
   expect(citations).toHaveLength(1104)
-})
-
-it('carries study focus alongside the original citation identity and evidence', () => {
-  const source = { id: 'paper', title: 'Paper', authors: [], sourceUrl: 'https://paper.test' }
-  const citation = makeCitation(
-    source,
-    { text: 'We assume a fixed budget.', locator: { page: 4 } },
-    [],
-  )
-  expect(rankCitations([citation])).toEqual([{ ...citation, score: 0, focus: 'limitation' }])
-  expect(citation).not.toHaveProperty('focus')
-})
-
-it('ranks topic evidence over partial matches and ignores title-only matches', async () => {
-  const paper = {
-    id: 'paper',
-    title: 'Reinforcement learning',
-    authors: [],
-    sourceUrl: 'https://paper.test',
-  }
-  const row = (text: string, paragraph: number) =>
-    makeCitation(paper, { text, locator: { paragraph } }, [])
-  const unrelated = row('We describe the hardware configuration.', 1)
-  const partial = row('Learning from examples improves accuracy.', 2)
-  const relevant = row('Reinforcement learning optimizes rewards through interaction.', 3)
-  const getAllFromIndex = vi.fn().mockResolvedValue([unrelated, partial, relevant])
-  sdk.open.mockResolvedValue({ getAllFromIndex })
-  expect(await searchCitations('what is reinforcement learning', paper.id)).toEqual([
-    relevant,
-    partial,
-  ])
-  expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', paper.id)
 })

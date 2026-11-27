@@ -112,6 +112,33 @@ export async function loadReferences() {
   return [...bySource.values()].sort((a, b) => a.source.title.localeCompare(b.source.title))
 }
 
+export async function deleteReference(documentId: string) {
+  const tx = (await openGrillDB()).transaction(['documents', 'citations', 'cards'], 'readwrite')
+  const documents = tx.objectStore('documents')
+  const citations = tx.objectStore('citations')
+  const [allDocuments, cards] = await Promise.all([
+    documents.getAll(),
+    tx.objectStore('cards').getAll(),
+  ])
+  const selected = allDocuments.find(doc => doc.id === documentId)
+  if (!selected) {
+    await tx.done
+    return
+  }
+  const targets = allDocuments.filter(
+    doc => sourceAddress(doc.sourceUrl) === sourceAddress(selected.sourceUrl),
+  )
+  const rows = (
+    await Promise.all(targets.map(doc => citations.index('documentId').getAll(doc.id)))
+  ).flat()
+  const retained = new Set(cards.map(card => card.citationId))
+  await Promise.all([
+    ...targets.map(doc => documents.delete(doc.id)),
+    ...rows.filter(row => !retained.has(row.id)).map(row => citations.delete(row.id)),
+    tx.done,
+  ])
+}
+
 export async function searchCitations(query: string, documentId: string) {
   const terms = tokens(query).filter(
     term =>

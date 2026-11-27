@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { ZodError } from 'zod'
-import { ArrowUpRight, BookOpen, Copy, Search, Sparkles } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Copy, Search, Sparkles, Trash2 } from 'lucide-react'
 import { infer } from '../ai/hybrid-router'
 import { synthesisPrompt, type CrossQuoteSynthesisResponse } from '../ai/prompts'
 import type { GroundedCitation, Paper } from '../extraction/types'
 import { formatPassage } from '../extraction/passage-text'
-import { formatCitation, loadReferences, locator, searchCitations } from '../storage/library'
+import {
+  deleteReference,
+  formatCitation,
+  loadReferences,
+  locator,
+  searchCitations,
+} from '../storage/library'
 import { openGrillDB, type StoredDocument } from '../storage/db'
 import { SourceReader } from '../workspace/SourceReader'
 import { grillOnSource } from '../shared/grill-launch'
@@ -51,6 +57,8 @@ export function References() {
   const [sources, setSources] = useState<Awaited<ReturnType<typeof loadReferences>>>()
   const [selected, setSelected] = useState('')
   const [visible, setVisible] = useState(PASSAGE_PAGE_SIZE)
+  const [deleting, setDeleting] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   useEffect(() => {
@@ -69,6 +77,25 @@ export function References() {
   const entry = sources?.find(({ source }) => source.id === selected) ?? sources?.[0]
   const { source, passages = [] } = entry ?? {}
 
+  async function removeReference() {
+    if (!source || deleting || !confirmDelete) return
+    setDeleting(true)
+    setError('')
+    setStatus('')
+    try {
+      await deleteReference(source.id)
+      setSources(await loadReferences())
+      setSelected('')
+      setVisible(PASSAGE_PAGE_SIZE)
+      setStatus('Reference deleted.')
+      setConfirmDelete(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <div className="workspace-grid library-grid">
       <aside className="surface pane library-pane">
@@ -81,6 +108,7 @@ export function References() {
           {sources?.map(({ source: doc, passages }) => (
             <li key={doc.id}>
               <button
+                disabled={deleting || confirmDelete}
                 aria-pressed={doc.id === source?.id}
                 onClick={() => {
                   setSelected(doc.id)
@@ -105,7 +133,7 @@ export function References() {
           <>
             <h2>{source.title}</h2>
             <p className="meta">
-              {[source.authors.join(', '), source.year].filter(Boolean).join(' · ')}
+              {[source.authors.join('; '), source.year].filter(Boolean).join(' · ')}
             </p>
             <p>
               <a
@@ -121,6 +149,48 @@ export function References() {
               source={source}
               onStatus={setStatus}
             />
+            {!confirmDelete && (
+              <button
+                onClick={() => {
+                  setConfirmDelete(true)
+                  setError('')
+                  setStatus('')
+                }}
+              >
+                <Trash2 size={14} />
+                Delete reference
+              </button>
+            )}
+            {confirmDelete && (
+              <section
+                className="callout"
+                aria-label="Confirm reference deletion"
+              >
+                <h3>Delete {source.title}?</h3>
+                <p>
+                  This removes all saved captures, excerpts, and PDF data for this reference. Saved
+                  cards and their source citations stay available.
+                </p>
+                <div className="actions">
+                  <button
+                    className="primary"
+                    disabled={deleting}
+                    onClick={() => void removeReference()}
+                  >
+                    {deleting ? 'Deleting…' : 'Delete saved reference'}
+                  </button>
+                  <button
+                    disabled={deleting}
+                    onClick={() => {
+                      setConfirmDelete(false)
+                      setError('')
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </section>
+            )}
             <h3>
               Grounded passages <span className="pill">{passages.length}</span>
             </h3>
