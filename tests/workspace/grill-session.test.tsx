@@ -29,11 +29,13 @@ it('retries the selected question with cloud consent and displays provider error
     await act(async () => {
       root.render(
         <GrillSession
-          claims={[{ ...citation, score: 1 }]}
+          claims={[{ ...citation, score: 1, focus: 'mechanism' }]}
           active
         />,
       )
     })
+    expect(container.querySelector('.claims')?.textContent).toContain('Method or mechanism')
+    expect(container.querySelector('.claims')?.textContent).not.toContain('Score ')
     await act(async () => {
       container.querySelector<HTMLButtonElement>('.claims button')!.click()
     })
@@ -52,6 +54,7 @@ it('retries the selected question with cloud consent and displays provider error
     })
     expect(error()).toBe('Cloud provider returned 503')
     expect(cloud.mock.calls[0][0].text).toContain('Compression reduces network load.')
+    expect(cloud.mock.calls[0][0].text).toContain('method or mechanism explicitly supported')
     expect(cloud.mock.calls[0][0].text).not.toContain('[12]')
     expect(cloud.mock.calls[0][1]).toBe('gemini-3.5-flash-lite')
 

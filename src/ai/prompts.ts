@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { ModelRequest } from './types'
 import type { GroundedCitation } from '../extraction/types'
 import { reducePassageContext } from '../extraction/passage-text'
+import { studyFocusLabels, type StudyFocus } from '../session/quote-triager'
 
 const text = z.string().trim().min(1)
 export const SocraticEvaluationResponse = z
@@ -41,10 +42,14 @@ function request<T>(
   }
 }
 
-export function questionPrompt(quote: string) {
+export function questionPrompt(quote: string, focus: StudyFocus = 'general') {
   return request(
     'question',
-    'Ask one question testing a specific mechanism or constraint in this excerpt. Name the concept being tested.',
+    focus === 'general'
+      ? 'Ask one question testing a specific mechanism or constraint in this excerpt. Name the concept being tested.'
+      : 'Ask one question testing the ' +
+          studyFocusLabels[focus].toLowerCase() +
+          ' explicitly supported by this excerpt. Do not assume this passage represents the entire paper. Name the concept being tested.',
     {
       quote: reducePassageContext(quote),
     },

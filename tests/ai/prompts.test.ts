@@ -1,11 +1,21 @@
 import { expect, it } from 'vitest'
 import {
   evaluationPrompt,
+  questionPrompt,
   jsonConstraint,
   SocraticEvaluationResponse,
   synthesisPrompt,
 } from '../../src/ai/prompts'
 import { makeCitation } from '../../src/extraction/metadata-parser'
+
+it('targets the selected study focus without changing the source quote or inventing whole-paper coverage', () => {
+  const quote = 'We assume access to consistent feedback.'
+  const focused = questionPrompt(quote, 'limitation')
+  expect(focused.text).toContain('assumption or limitation explicitly supported by this excerpt')
+  expect(focused.text).toContain('Do not assume this passage represents the entire paper')
+  expect(JSON.parse(focused.text.split('\n').at(-1)!).quote).toBe(quote)
+  expect(questionPrompt(quote).text).toContain('specific mechanism or constraint')
+})
 
 it('resolves grouped, ranged, and repeated chips against the supplied passages', () => {
   const citations = ['First paper', 'Second paper', 'Third paper'].map((title, index) =>

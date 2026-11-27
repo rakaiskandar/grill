@@ -73,7 +73,7 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
     setLoading(true)
     const allowCloud = cloud.current
     try {
-      const { question } = await infer(questionPrompt(citation.text), allowCloud)
+      const { question } = await infer(questionPrompt(citation.text, citation.focus), allowCloud)
       if (id !== generation.current) return
       session.current = new SocraticSession(citation, question, setState, req =>
         infer(req, cloud.current),
