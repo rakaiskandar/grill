@@ -2,6 +2,17 @@ import type { BoundingBoxItem } from './types'
 
 type Row = BoundingBoxItem[]
 
+function splitRow(row: Row, cut: number, minimumGap: number) {
+  const first = row.filter(item => item.x < cut && item.x + item.width <= cut)
+  const second = row.filter(item => item.x >= cut)
+  const spanning =
+    row.some(item => item.x < cut && item.x + item.width > cut) ||
+    (first.length > 0 &&
+      second.length > 0 &&
+      second[0].x - Math.max(...first.map(item => item.x + item.width)) < minimumGap)
+  return { first, second, spanning }
+}
+
 function rowsOf(items: BoundingBoxItem[]) {
   const rows: Row[] = []
   for (const item of items.filter(item => item.str.trim()).sort((a, b) => b.y - a.y)) {
@@ -14,42 +25,44 @@ function rowsOf(items: BoundingBoxItem[]) {
 }
 
 export function orderPdfRows(items: BoundingBoxItem[]): Row[] {
+  items = items.filter(item => item.str.trim())
   const rows = rowsOf(items)
   if (!rows.length) return []
   const left = Math.min(...items.map(item => item.x))
   const right = Math.max(...items.map(item => item.x + item.width))
-  // Score vertical cuts by the number of occupied rows on both sides.
-  // Penalize cuts through text and restrict the search to the middle of the page.
+  const minimumGap = (right - left) * 0.035
+  // Require repeated, vertically adjacent text on both sides of a real gutter.
+  // Spanning rows separate regions instead of counting against column detection.
   let gutter: number | undefined
   let best = 0
   for (let percent = 50; percent >= 25; percent--) {
     for (const fraction of [percent / 100, 1 - percent / 100]) {
       const x = left + (right - left) * fraction
-      let before = 0,
-        after = 0,
-        crossing = 0
+      const before: BoundingBoxItem[] = [],
+        after: BoundingBoxItem[] = []
       let nearestLeft = left,
         nearestRight = right
       for (const row of rows) {
-        if (row.some(item => item.x < x && item.x + item.width > x)) {
-          crossing++
-          continue
+        const { first, second, spanning } = splitRow(row, x, minimumGap)
+        if (spanning) continue
+        if (first.length) {
+          before.push(first[0])
+          nearestLeft = Math.max(nearestLeft, ...first.map(item => item.x + item.width))
         }
-        const l = row.filter(item => item.x + item.width <= x)
-        const r = row.filter(item => item.x >= x)
-        if (l.length) {
-          before++
-          nearestLeft = Math.max(nearestLeft, ...l.map(item => item.x + item.width))
-        }
-        if (r.length) {
-          after++
-          nearestRight = Math.min(nearestRight, r[0].x)
+        if (second.length) {
+          after.push(second[0])
+          nearestRight = Math.min(nearestRight, second[0].x)
         }
       }
       const gap = nearestRight - nearestLeft
-      const support = Math.min(before, after)
-      const score = support - crossing + gap / (right - left)
-      if (support >= 2 && gap >= (right - left) * 0.035 && score > best) {
+      const adjacent = (a: BoundingBoxItem, b: BoundingBoxItem) =>
+        Math.abs(a.y - b.y) <= Math.max(1, Math.min(a.height, b.height) * 0.75)
+      const support = Math.min(
+        before.filter(a => after.some(b => adjacent(a, b))).length,
+        after.filter(b => before.some(a => adjacent(a, b))).length,
+      )
+      const score = support + gap / (right - left)
+      if (support >= 2 && gap >= minimumGap && score > best) {
         best = score
         gutter = x
       }
@@ -60,11 +73,11 @@ export function orderPdfRows(items: BoundingBoxItem[]): Row[] {
 
   for (const row of rows) {
     const cut = gutter
-    if (cut === undefined || row.some(item => item.x < cut && item.x + item.width > cut)) {
+    const split = cut === undefined ? undefined : splitRow(row, cut, minimumGap)
+    if (!split || split.spanning) {
       lines.push(...deferred.splice(0), row)
     } else {
-      const first = row.filter(item => item.x < cut)
-      const second = row.filter(item => item.x >= cut)
+      const { first, second } = split
       if (first.length) lines.push(first)
       if (second.length) deferred.push(second)
     }

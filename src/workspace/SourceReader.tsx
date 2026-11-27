@@ -95,6 +95,7 @@ function PdfReader({
       element.height = Math.ceil(viewport.height)
       render = pdfPage.render({ canvas: element, viewport })
       const [items] = await Promise.all([pageItems(pdfPage), render.promise])
+      pdfPage.cleanup()
       if (!active) return
       const samePage = matches.filter(
         match => match.documentId === source.id && match.locator.page === page,
