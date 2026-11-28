@@ -40,7 +40,8 @@ it('resolves card conflicts by timestamp on push and pull and detaches snapshot 
   const db = {
     getAll: async () => [card],
     get: async () => card,
-    transaction: (name: string) => ({
+    transaction: (name: string | string[]) => ({
+      objectStore: (store: string) => store === 'settings' ? owner : localCard,
       store: name === 'cards' ? localCard : name === 'settings' ? owner : reviews,
       done: Promise.resolve(),
     }),
@@ -71,6 +72,10 @@ it('resolves card conflicts by timestamp on push and pull and detaches snapshot 
   const newest = '2026-01-03T00:00:00.000Z'
   pull(snapshot(newest))
   await vi.waitFor(() => expect(localCard.put).toHaveBeenCalledWith({ ...card, updatedAt: newest }))
+  owner.get.mockResolvedValue('1')
+  pull(snapshot(newest))
+  await vi.waitFor(() => expect(localCard.get).toHaveBeenCalledTimes(3))
+  expect(localCard.put).toHaveBeenCalledTimes(1)
   signal.abort()
   expect(stop).toHaveBeenCalledTimes(2)
   expect(error).not.toHaveBeenCalled()

@@ -1,6 +1,6 @@
 import { collection, doc, getFirestore, onSnapshot, runTransaction } from 'firebase/firestore'
 import { z } from 'zod'
-import { normalizeCard, openGrillDB, type Review } from '../storage/db'
+import { normalizeCard, removedCardKey, openGrillDB, type Review } from '../storage/db'
 import { firebaseApp } from './config'
 import { firebaseAuth } from './auth'
 import { verifyAppCheck } from './app-check'
@@ -83,13 +83,15 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
           if (!active() || change.type === 'removed') continue
           const remote = normalizeCard(cardSchema.parse(change.doc.data()))
           if (remote.id !== change.doc.id) throw new Error('Invalid cloud card identity.')
-          const tx = local.transaction('cards', 'readwrite')
-          const current = await tx.store.get(remote.id)
+          const tx = local.transaction(['cards', 'settings'], 'readwrite')
+          const store = tx.objectStore('cards')
+          const dismissed = await tx.objectStore('settings').get(removedCardKey(remote.id))
+          const current = await store.get(remote.id)
           if (
-            active() &&
+            !dismissed && active() &&
             (!current || Date.parse(current.updatedAt) <= Date.parse(remote.updatedAt))
           ) {
-            await tx.store.put(remote)
+            await store.put(remote)
             restored = true
           }
           await tx.done
@@ -107,9 +109,11 @@ export async function startSync(uid: string, signal: AbortSignal, onError: (erro
           if (!active() || change.type === 'removed') continue
           const syncId = change.doc.id
           const row = reviewSchema.parse(change.doc.data())
-          const tx = local.transaction('reviews', 'readwrite')
-          if ((await tx.store.index('syncId').getKey(syncId)) === undefined && active())
-            await tx.store.add({ ...row, syncId })
+          const tx = local.transaction(['reviews', 'settings'], 'readwrite')
+          const store = tx.objectStore('reviews')
+          const dismissed = await tx.objectStore('settings').get(removedCardKey(row.cardId))
+          if (!dismissed && (await store.index('syncId').getKey(syncId)) === undefined && active())
+            await store.add({ ...row, syncId })
           await tx.done
         }
       })().catch(onError)

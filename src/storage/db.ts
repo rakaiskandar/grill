@@ -120,3 +120,18 @@ export async function editCard(
   notifyDeckChange(id)
   return updated
 }
+
+export const removedCardKey = (id: string) => 'removed-card:' + id
+
+export async function removeCard(id: string) {
+  const tx = (await openGrillDB()).transaction(['cards', 'reviews', 'settings'], 'readwrite')
+  const reviews = tx.objectStore('reviews')
+  const keys = await reviews.index('cardId').getAllKeys(id)
+  await Promise.all([
+    tx.objectStore('cards').delete(id),
+    tx.objectStore('settings').put('1', removedCardKey(id)),
+    ...keys.map(key => reviews.delete(key)),
+    tx.done,
+  ])
+  notifyDeckChange(id)
+}

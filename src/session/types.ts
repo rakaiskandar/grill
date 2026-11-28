@@ -10,5 +10,6 @@ export interface SessionState {
   question: string
   turns: readonly ProbeTurn[]
   probes: number
+  savedCardId?: string
   explanation?: string
 }

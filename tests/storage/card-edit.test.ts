@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { editCard } from '../../src/storage/db'
+import { editCard, removeCard } from '../../src/storage/db'
 
 const sdk = vi.hoisted(() => ({
   transaction: vi.fn(),
@@ -70,4 +70,25 @@ it('rejects blank fields before accessing storage and reports a missing card', a
   await expect(editCard('missing', { front: 'Question' })).rejects.toThrow('unavailable')
   expect(sdk.put).not.toHaveBeenCalled()
   expect(sdk.notify).not.toHaveBeenCalled()
+})
+
+it('deletes the selected card and reviews and records a local dismissal before notifying', async () => {
+  const cards = { delete: vi.fn() }
+  const keys = vi.fn().mockResolvedValue([3, 7])
+  const reviews = { index: () => ({ getAllKeys: keys }), delete: vi.fn() }
+  const stores = { cards, reviews, settings: { put: vi.fn() } }
+  let commit!: () => void
+  sdk.transaction.mockReturnValue({
+    objectStore: (key: keyof typeof stores) => stores[key],
+    done: new Promise<void>(resolve => { commit = resolve }),
+  })
+  const removal = removeCard('one')
+  await vi.waitFor(() => expect(cards.delete).toHaveBeenCalledWith('one'))
+  expect(keys).toHaveBeenCalledWith('one')
+  expect(reviews.delete.mock.calls).toEqual([[3], [7]])
+  expect(stores.settings.put).toHaveBeenCalledWith('1', 'removed-card:one')
+  expect(sdk.notify).not.toHaveBeenCalled()
+  commit()
+  await removal
+  expect(sdk.notify).toHaveBeenCalledWith('one')
 })

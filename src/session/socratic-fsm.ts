@@ -90,7 +90,7 @@ export class SocraticSession {
       ])
       // Notify listeners and show success only after the transaction commits.
       notifyDeckChange(card.id)
-      if (this.version === version) this.set({ ...this.state, phase: 'cardGenerated' })
+      if (this.version === version) this.set({ ...this.state, phase: 'cardGenerated', savedCardId: card.id })
     } catch (error) {
       if (this.version === version) throw error
     } finally {
