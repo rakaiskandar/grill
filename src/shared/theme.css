@@ -670,6 +670,8 @@ form.flashcard > label {
 }
 .flashcard {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex-shrink: 0;
   gap: 13px;
   background: linear-gradient(140deg, #eff6ff, #fff 82%);
   padding: clamp(14px, 3vw, 32px);
