@@ -508,7 +508,7 @@ form.flashcard > label {
 }
 .workspace {
   display: grid;
-  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-columns: clamp(224px, 18vw, 280px) minmax(0, 1fr);
   gap: 22px;
   max-width: 1680px;
   margin: auto;
@@ -519,7 +519,7 @@ form.flashcard > label {
   flex-direction: column;
   gap: 22px;
   min-width: 0;
-  padding: 14px 10px 10px;
+  padding: 16px 14px 14px;
   border-radius: 15px;
 }
 .workspace-sidebar > .brand {
@@ -534,7 +534,7 @@ form.flashcard > label {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 9px 11px;
+  padding: 10px 12px;
   border-radius: 9px;
   color: var(--ink);
   font-weight: 650;
