@@ -471,17 +471,14 @@ button[aria-pressed='true'],
 .session-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .session-heading h2 { margin: 0; }
 .session-heading small { white-space: nowrap; }
-.session-source summary, .session-back { color: var(--accent-ink); cursor: pointer; }
-.session-back { border: 0; }
+.session-source summary { color: var(--accent-ink); cursor: pointer; }
 .session-source blockquote { margin: 8px 0 0; padding-left: 12px; border-left: 2px solid var(--line); }
 .dialogue summary { cursor: pointer; color: var(--muted); }
 .sheet form .bubble { background: transparent; padding: 0; margin: 0; font-weight: 600; font-size: 17px; }
 .tally-input { resize: vertical; min-height: 5rem; line-height: 1.6; }
 .btn-secondary { color: var(--muted); background: var(--surface); }
 .sheet form small { color: var(--muted); }
-.sheet form label,
-.flashcard form label,
-form.flashcard > label {
+.sheet form label {
   display: grid;
   gap: 6px;
 }
@@ -686,9 +683,6 @@ form.flashcard > label {
   font-weight: 640;
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;
-}
-form.flashcard > label {
-  width: 100%;
 }
 .deck-grid {
   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
@@ -955,8 +949,7 @@ form.flashcard > label {
   padding: 12px;
   background: var(--paper);
 }
-.reader-reopen, .back-to-question { justify-self: start; }
-.back-to-question { display: none; }
+.back-to-question { display: none; justify-self: start; }
 .grill-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(320px, 32vw, 430px);

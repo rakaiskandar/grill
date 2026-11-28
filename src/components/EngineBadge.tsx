@@ -3,7 +3,7 @@ import { Cpu, Cloud, Sparkles, AlertCircle, ChevronDown } from 'lucide-react'
 import { nanoAvailability } from '../ai/nano-client'
 import { routingConfig } from '../firebase/remote-config'
 
-export type EngineMode = 'auto' | 'nano' | 'cloud'
+type EngineMode = 'auto' | 'nano' | 'cloud'
 
 export function EngineBadge() {
   const [mode, setMode] = useState<EngineMode>('auto')
@@ -62,7 +62,6 @@ export function EngineBadge() {
     setMode(next)
     setOpen(false)
     await chrome.storage.local.set({ grill_engine_mode: next })
-    window.dispatchEvent(new CustomEvent('grill-engine-changed', { detail: next }))
   }
 
   const nanoReady = nanoStatus === 'available'

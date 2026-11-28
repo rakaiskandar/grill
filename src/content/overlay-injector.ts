@@ -65,7 +65,6 @@ export function mountOverlay() {
         clearTimeout(timer)
         resolve(true)
       }
-      if (event.data?.type === 'GRILL_OVERLAY_CLOSE') controller.abort()
     }
     window.addEventListener('message', receive, { signal: controller.signal })
   })
