@@ -2,9 +2,10 @@
 
 - **Author** rakaiskandar
 - **Date** 2026-11-24
-- **Updated** 2026-11-27
+- **Updated** 2026-11-28
 - **Status** Implementation specification
 - **Deep Dive explanation scope** Approved; implementation requested 2026-11-25
+- **Tally Blue UI & Research Studio scope** Approved; implementation requested 2026-11-28
 - **Predecessor** [grill v1](grill.md)
 
 ## Overview
@@ -23,6 +24,8 @@ Readers should be able to interrogate a claim on the tab they are reading, then 
 
 - Opening the popup shows the active source title, the expected inference route, and the size of the active deck. A local PDF without file access shows a shortcut to extension settings.
 - Grill Me mounts an iframe inside a closed shadow root on the source tab. When Chrome restricts the iframe, the overlay entry runs a dedicated reader in that same tab, with browser Back and an original-source link. Deep Dive can launch Grill on its selected source by focusing an existing matching tab or opening the original link. Any ranked claim can start a session. A missed answer commits a grounded card before showing Saved to Deck.
+- Back to workspace in the floating Grill and standalone reader focuses an existing workspace in the current window, or opens Deck when none is open. Inline Grill returns to its Deep Dive workspace. Confirm card removal in a keyboard-accessible dialog that fits the overlay and deck.
+- After a missed answer, offer Remove from deck beside the committed save confirmation. Active and archived cards also support removal. Confirm removal on this device, delete the card and its review history together, and retain the source passage. In the same transaction store a local dismissal key in IndexedDB settings. Sync must check that key before restoring cards or reviews, including after reconnect. Other devices keep their own copies.
 - Deck & References opens the deck and links to the library. Deck users can filter by source and status, flip with Space, edit question or answer, archive or restore, and export the filtered cards as Anki TSV or Markdown. The library exposes metadata and quotes with APA and BibTeX copy actions.
 - Deep Dive opens the captured tab in the source reader. A topic query produces focused results from the document shown in the reader, each with a specific heading, a short explanation labeled "AI explanation", and numbered citations attached to its claims. Clicking a citation opens the supporting PDF page or HTML passage; reliable text matches highlight the passage, while page-only citations are labeled accordingly. An "Original excerpt" action exposes extracted source text. Select another saved document to investigate that source. Raw source reading remains available if cloud consent is declined, inference fails, or no supported insight is found.
 
@@ -46,6 +49,10 @@ Build the extraction copy in a detached document, copying safe attributes and te
 
 Prefer documentation containers before Readability. Wait up to 600 ms for a sparse SPA body, remove navigation and other chrome, and serialize headings, fenced code with language tags, and Markdown tables to plain text. Academic metadata takes priority, followed by Open Graph, headings, JSON-LD, and site or hostname fallbacks. Store a year for generic sources and use headings as locators.
 
+For local PDFs, resolve title and authors from embedded XMP, document properties, and the visible first-page title block before trimming front matter. Prefer a clearly identified printed title and byline when embedded fields are stale. Use the decoded filename as the final title fallback and leave unknown authors empty. Recapturing the same local file and passage content refreshes document and citation metadata together while retaining passage IDs and card links.
+
+For local journal PDFs, distinguish article titles from mastheads using byline proximity and publication labels. Filter publisher notices, article-history fields and repeated running furniture at the page margins. Use paragraph spacing and indentation within the established column order. Keep local PDF prose excerpts page-grounded and split long paragraphs at sentence boundaries. At page breaks omit partial sentences that cannot be cited completely on a single page. Preserve original capitalization, including scientific names that legitimately begin lowercase. Prefer shorter paragraphs over filling an excerpt with the next paragraph. Retain the original PDF for omitted fragments and sentences exceeding the word limit.
+
 The existing local topic search ranks passage text and section headings by query-term coverage and phrase matches within the selected document. Paper titles alone must not match all passages. Ignore common query filler words. This local ranking does not infer concepts absent from the source text; the approved explanation scope below extends this behavior. arXiv PDF capture supplements missing bibliographic fields from the abstract landing page without replacing PDF bytes or page locators. Recognized academic HTML containers exclude author blocks, affiliations, bibliography, navigation, and acknowledgments before chunking; metadata is read before filtering.
 
 Check `%PDF-` before parsing local or remote PDF bytes. Fall back to DOM capture if a remote fetch yields a challenge or an access error. Order page text spatially by column, remove front matter when a first-page heading identifies the body, and stop body extraction at end-matter headings. Filter citation-heavy lines out of the ranking features and keep original passage text for display and citation. Store the captured PDF bytes with the source. To highlight a passage in the reader, match the stored quote against the selected page's text items and paint highlights over page coordinates.
@@ -67,6 +74,14 @@ Grill reports question-generation errors and keeps the selected passage availabl
 Cloud requests have a 20-second timeout for Grill and a 30-second timeout for Deep Dive. If Flash-Lite returns a server error, the client can try Gemini 3.8 Flash once with a 10-second timeout. A timeout offers a manual retry. Requests continue to require App Check.
 
 For local unpacked Chrome testing, `npm run build:unpacked` builds `dist/` in development mode and enables the configured `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN`. Register that token in Firebase App Check. `npm run build` remains a production build and requires an authenticated HTTPS `VITE_FIREBASE_APPCHECK_ENDPOINT`; it ignores the debug token. Missing attestation configuration reports the relevant build and configuration steps. Neither build bypasses token verification.
+
+### Responsive workspace layout
+
+On wide screens, place the brand, Deck, References, Deep Dive and optional backup control in a compact left sidebar. On narrow screens, use the same navigation as top tabs. Keep workspace URLs, browser history navigation and capture feedback available in both layouts.
+
+Give Deck and References page headers above their list and detail panes. Put Deck's Anki TSV and Markdown actions in its header and export the currently filtered cards. References keeps the saved source list beside the selected citation and grounded passages, with APA and BibTeX copy actions in the detail pane. Stack each list over its detail on narrow screens.
+
+Give Deep Dive a toolbar above the reader and insights with the current source title, a source picker when multiple sources are available, and the Explore field. Keep the reader mounted when an inline Grill question takes the place of insights. Keep the selected source title visible while answering and hide source switching and Explore until the reader returns to insights. On narrow screens, preserve the original reader position and answer draft when switching between source and question, and restore focus on return. Use the existing workspace and reader state with no new dependencies or storage changes.
 
 ### Balanced study targets: approved scope
 
@@ -154,6 +169,54 @@ The Deck workspace uses a bounded-width card list and a reading pane with a card
 Editor drafts carry the card ID and original field values. Dirty drafts require a discard confirmation before switching cards or filters. Cancel restores the saved view; failed saves retain draft text. Freeze navigation, form fields and cancel while saving, guard duplicate submissions, reject blank trimmed fields, and show success only after persistence completes. `editCard` returns the committed card so the view and export update directly without waiting for a broadcast. Invalidate older in-flight refreshes after a write. Keep drafts intact on focus refresh and report if the edited card is no longer available rather than saving into a different card. No schema migration or dependency is required. Changes cover `src/components/DeckReview.tsx`, `src/storage/db.ts`, `src/shared/theme.css`, `tests/workspace/deck-review.test.tsx`, and `tests/storage/card-edit.test.ts`.
 
 IndexedDB version 3 removes the due-date index and migrates existing cards to `createdAt` and `archived` fields. Existing review rows remain available to the legacy sync service as historical records. The card contains `id`, `documentId`, `citationId`, `front`, `back`, `cachedQuote`, `createdAt`, and `archived`, plus the existing sync update timestamp. The miss handler saves the card and citation atomically using the original question and grounded explanation. This uses the verdict response directly, so the save needs no additional inference. Deck writes are transactional, and existing opt-in sync reads both legacy and v2 card rows.
+
+### Tally-inspired Blue Fire UI, Engine Selector, and Research Studio: approved scope
+
+Implementation requested 2026-11-28 after approving the visual and interaction overhaul inspired by Tally (tally.so) and the ant-gravity grill-me interrogation paradigm.
+
+#### 1. Visual System and Brand Identity
+- **Palette Tokens**: Shift from warm orange hues to electric sapphire and cyan fire tones:
+  - `--accent`: `#2563eb` (primary sapphire blue)
+  - `--accent-ink`: `#1d4ed8` (high-contrast blue text)
+  - `--accent-cyan`: `#38bdf8` (cyan glow for inner flame and active status indicators)
+  - `--tint`: `#eff6ff` (ice-blue backgrounds, active item indicators, and citation highlights)
+  - `--paper`: `#f8fafc` (clean, off-white background canvas)
+  - `--surface`: `#ffffff` (pure white document card surfaces)
+  - `--ink`: `#0f172a` (slate-900 typography)
+  - `--muted`: `#64748b` (slate-500 secondary metadata)
+  - `--line`: `#e2e8f0` (hairline slate-200 borders)
+- **Typography**: The primary typeface is Inter: `Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`. Text elements use generous line heights (`1.6` - `1.65`) and subtle negative letter tracking (`-0.02em`) on headings for a crisp document look.
+- **Brand SVG**: `src/components/Brand.tsx` updates its flame paths:
+  - Outer flame path rendered in `#2563eb`.
+  - Inner flame path rendered in `#38bdf8`.
+  - Brand dot rendered in `#2563eb`.
+
+#### 2. Interactive Engine Selector Badge & Fallback Decoupling
+- **Device Capability Detection**: Uses `LanguageModel.availability()` to verify on-device Gemini Nano capability (`available`, `downloadable`, `downloading`, `unavailable`).
+- **Engine Preference Storage**: Stored in `chrome.storage.local` under `grill_engine_mode` (`'auto' | 'nano' | 'cloud'`, defaulting to `'auto'`).
+- **Engine Badge Component (`src/components/EngineBadge.tsx`)**: Mounted in the toolbar popup and workspace header. Shows the active route with an indicator dot. Clicking toggles a compact popover allowing the user to select between:
+  1. `Auto (Hybrid)`: Runs on-device Nano if available and `<= 1200` tokens; falls back to Cloud Gemini automatically.
+  2. `On-Device Nano`: Strictly local execution. Shows hardware incompatibility warning if Nano is unsupported.
+  3. `Cloud Gemini`: Uses Cloud Gemini 3.5 Flash-Lite directly.
+- **Removal of In-Session Checkbox**: The redundant `<label className="consent">Allow Cloud Gemini fallback</label>` checkbox in `src/components/GrillSession.tsx` is completely removed. In-session inference routing derives fallback permissions directly from the stored `grill_engine_mode`.
+
+#### 3. Dual-Flow Research Studio & Inline "Grill Me on This"
+- **Direct Grill vs. Deep Dive Separation**:
+  - Direct Grill: Immediate Socratic retention testing on the active document or selected passage.
+  - Deep Dive (Research Studio): Side-by-side exploration of AI-synthesized insights alongside the full-text or PDF reader.
+- **Tally-style Insight Blocks**: In `src/components/ResearchCitations.tsx`, AI insights are presented as clean document cards with numbered evidence chips (`[1]`, `[2]`).
+- **Inline "Grill Me on This"**: Every synthesized insight block and grounded passage provides a direct action button to trigger a focused Socratic interrogation session pinned to that specific concept, without leaving the Research Studio context.
+
+#### Focused conversation and feedback
+
+In the standalone reader and inline workspace session, dock Grill beside the existing reader. Keep the reader mounted and preserve its page when Grill opens. On small screens show one pane at a time, with View source and Back to question preserving the answer draft and restoring focus. Show evidence navigates to the cited passage after a missed answer. During recall, navigate and highlight only on request. Hide Explore while answering. Ordinary web pages retain the compact overlay on the original page.
+
+Grill Me immediately asks one question about the first ranked passage. An explicitly selected passage or insight takes priority. Keep the source excerpt collapsed and offer Choose another passage only when alternatives exist. Browsing passages preserves the current question and draft until the reader chooses a different passage. Keep one return action, move focus to the answer field when a question is ready, preserve Enter for newlines, and submit with Ctrl/Cmd+Enter. Keep the manual override visible. Show committed card saves inline and expire transient action confirmations. Bundle Inter locally and share form spacing across the overlay and Research Studio. Insight questions use the selected concept and a cited passage, including captured text matched to a cited PDF page. When only visual page evidence is available, offer navigation to that page without treating a generated claim as a source quotation.
+
+#### 4. Shared Tailwind Tokens & Popover Styling
+- `src/shared/theme.css` refactors the design tokens with clean CSS variables and reusable Tailwind utilities for `.tally-card`, `.tally-input`, `.btn-primary`, `.btn-secondary`, and `.badge-pill`.
+- `src/popup/main.tsx` renders a clean document card with source status (`ACTIVE PDF`, `LOCAL PDF`, `ACTIVE TAB`), local file permission helper, and dual-mode launch actions.
+- `src/overlay/main.tsx` applies frosted glass styling (`backdrop-blur-xl bg-white/95`) with rounded corners and clean question/answer turns.
 
 ### Proposed local-first backup refinement
 
