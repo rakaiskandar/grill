@@ -15,6 +15,47 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
+it('copies the selected reference in APA and BibTeX formats', async () => {
+  mocks.load.mockResolvedValue([
+    {
+      source: { id: 'first', title: 'First paper', authors: [], sourceUrl: 'https://paper.test/first' },
+      passages: [],
+    },
+    {
+      source: {
+        id: 'second',
+        title: 'Grounded learning',
+        authors: ['Ada Lovelace'],
+        year: '2026',
+        sourceUrl: 'https://paper.test/second',
+      },
+      passages: [],
+    },
+  ])
+  const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  const button = (label: string) =>
+    [...container.querySelectorAll('button')].find(node => node.textContent?.trim() === label)!
+  try {
+    await act(async () => root.render(<References />))
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('.item-list button')[1].click())
+    await act(async () => button('Copy APA').click())
+    expect(writeText).toHaveBeenLastCalledWith(
+      'Lovelace, A. (2026). Grounded learning. https://paper.test/second',
+    )
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('APA citation copied.')
+
+    await act(async () => button('Copy BibTeX').click())
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('title = {Grounded learning}'))
+    expect(writeText.mock.lastCall?.[0]).toMatch(/^@misc\{/)
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('BibTeX citation copied.')
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 it('confirms deletion in the workspace without a native dialog and keeps failed deletions available for retry', async () => {
   const entry = (id: string) => ({
     source: { id, title: 'Paper ' + id, sourceUrl: 'https://paper.test/' + id, authors: [] },

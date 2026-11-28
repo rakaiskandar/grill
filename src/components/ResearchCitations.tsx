@@ -1,3 +1,4 @@
+import { useTransientStatus } from '../shared/useTransientStatus'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZodError } from 'zod'
 import { ArrowUpRight, BookOpen, Copy, Search, Trash2 } from 'lucide-react'
@@ -27,34 +28,45 @@ const PASSAGE_PAGE_SIZE = 10
 function CopyButtons({
   source,
   quote,
-  onStatus,
 }: {
   source?: Paper
   quote?: string
-  onStatus: (message: string) => void
 }) {
+  const [status, announce] = useTransientStatus()
+  const [error, setError] = useState('')
   function copy(text: string, label: string) {
+    setError('')
+    announce('')
     void navigator.clipboard
       .writeText(text)
-      .then(() => onStatus(label + ' copied.'))
-      .catch(e => onStatus(String(e)))
+      .then(() => announce(label + ' copied.'))
+      .catch(e => setError(String(e)))
   }
   return (
     <div className="actions copy-actions">
+      {source && (
+        <>
+          <button
+            type="button"
+            onClick={() => copy(formatCitation(source, 'APA'), 'APA citation')}
+          >
+            <Copy size={14} /> Copy APA
+          </button>
+          <button
+            type="button"
+            onClick={() => copy(formatCitation(source, 'BibTeX'), 'BibTeX citation')}
+          >
+            <Copy size={14} /> Copy BibTeX
+          </button>
+        </>
+      )}
       {quote && (
         <button onClick={() => copy(quote, 'Passage')}>
           <Copy size={14} /> Copy passage
         </button>
       )}
-      {source &&
-        (['APA', 'BibTeX'] as const).map(format => (
-          <button
-            key={format}
-            onClick={() => copy(formatCitation(source, format), format)}
-          >
-            Copy {format}
-          </button>
-        ))}
+      {status && <span role="status">{status}</span>}
+      {error && <span role="alert">{error}</span>}
     </div>
   )
 }
@@ -65,7 +77,7 @@ export function References() {
   const [visible, setVisible] = useState(PASSAGE_PAGE_SIZE)
   const [deleting, setDeleting] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useTransientStatus()
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
@@ -152,8 +164,8 @@ export function References() {
               </a>
             </p>
             <CopyButtons
+              key={source.id}
               source={source}
-              onStatus={setStatus}
             />
             {!confirmDelete && (
               <button
@@ -210,7 +222,6 @@ export function References() {
                   <blockquote>{formatPassage(quote.text)}</blockquote>
                   <CopyButtons
                     quote={quote.text}
-                    onStatus={setStatus}
                   />
                 </li>
               ))}
@@ -257,7 +268,6 @@ export function ResearchCitations({
   const [selectedId, setSelectedId] = useState<string>()
   const [generating, setGenerating] = useState(false)
   const [openingGrill, setOpeningGrill] = useState(false)
-  const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const version = useRef(0)
   const operation = useRef<AbortController | undefined>(undefined)
@@ -394,7 +404,6 @@ export function ResearchCitations({
           placeholder="What do you want to understand about this source?"
           onChange={e => {
             setQuery(e.target.value)
-            setMessage('')
           }}
         />
         <button
@@ -425,7 +434,6 @@ export function ResearchCitations({
                 value={source.id}
                 onChange={e => {
                   setSourceId(e.target.value)
-                  setMessage('')
                 }}
               >
                 {sources?.map(doc => (
@@ -530,7 +538,6 @@ export function ResearchCitations({
                 <CopyButtons
                   source={source}
                   quote={selected.text}
-                  onStatus={setMessage}
                 />
               </div>
             )}
@@ -559,21 +566,12 @@ export function ResearchCitations({
                     <CopyButtons
                       source={source?.id === quote.documentId ? source : undefined}
                       quote={quote.text}
-                      onStatus={setMessage}
                     />
                   )}
                 </li>
               ))}
             </ul>
           </details>
-          {message && (
-            <p
-              role="status"
-              className="toast"
-            >
-              {message}
-            </p>
-          )}
           {error && <p role="alert">{error}</p>}
         </section>
       </div>
