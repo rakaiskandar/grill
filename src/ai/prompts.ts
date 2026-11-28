@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import type { ModelRequest } from './types'
-import type { GroundedCitation } from '../extraction/types'
 import { reducePassageContext } from '../extraction/passage-text'
 import { studyFocusLabels, type StudyFocus } from '../session/quote-triager'
 
@@ -23,11 +22,6 @@ export const SocraticEvaluationResponse = z
     'A missed answer needs a grounded explanation',
   )
 export type SocraticEvaluationResponse = z.infer<typeof SocraticEvaluationResponse>
-
-const synthesisBody = z.object({ summary: text, keyThemes: z.array(text).default([]) })
-export type CrossQuoteSynthesisResponse = z.infer<typeof synthesisBody> & {
-  sources: { chipIndex: number; citationId: string }[]
-}
 
 function request<T>(
   task: ModelRequest<T>['task'],
@@ -71,72 +65,6 @@ export function evaluationPrompt(
     'Evaluate the latest answer against the quote and earlier turns. Accept equivalent terminology. Use mastered for an accurate explanation, partial_probing for partial understanding (one question of at most 25 words), missed for ignorance or contradiction. After two follow-ups resolve as mastered or missed. For missed, explain using the excerpt.',
     { quote: reducePassageContext(quote), turns },
     SocraticEvaluationResponse,
-  )
-}
-
-export function flashcardPrompt(quote: string, explanation: string) {
-  return request(
-    'flashcard',
-    'Write one inverted conceptual recall question and answer based on the missed mechanism. Quote the passage directly in the answer.',
-    { quote, explanation },
-    z.object({ front: text, back: text }),
-  )
-}
-
-export function synthesisPrompt(
-  topic: string,
-  citations: readonly GroundedCitation[],
-): ModelRequest<CrossQuoteSynthesisResponse> {
-  const sources = citations.map((citation, i) => ({
-    chipIndex: i + 1,
-    paperTitle: citation.paperTitle,
-    locator: citation.locator,
-    quoteText: reducePassageContext(citation.text),
-  }))
-  if (!sources.length) throw new Error('Select at least one citation.')
-  const citationIds = citations.map(citation => citation.id)
-  const contract = synthesisBody.transform((result, ctx) => {
-    const cited = new Set<number>()
-    let invalid = false
-    const summary = result.summary.replace(
-      /\[\s*(\d+(?:\s*[,;\u2013-]\s*\d+)*)\s*\]/g,
-      (match, group: string) => {
-        const indices: number[] = []
-        for (const part of group.split(/[,;]/)) {
-          const [first, last = first] = part.split(/[-\u2013]/).map(Number)
-          if (first < 1 || last < first || last > citationIds.length) {
-            invalid = true
-            return match
-          }
-          for (let index = first; index <= last; index++) {
-            indices.push(index)
-            cited.add(index)
-          }
-        }
-        return indices.map(index => '[' + index + ']').join('')
-      },
-    )
-    if (invalid || !cited.size) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['summary'],
-        message: invalid
-          ? 'The synthesis cited a passage outside the supplied sources. Try again.'
-          : 'The synthesis returned without passage citations. Try again.',
-      })
-      return z.NEVER
-    }
-    return {
-      ...result,
-      summary,
-      sources: [...cited].map(chipIndex => ({ chipIndex, citationId: citationIds[chipIndex - 1] })),
-    }
-  })
-  return request(
-    'synthesis',
-    'Synthesize only these passages. Cite each supported claim with the supplied inline passage numbers, for example [1] or [1][2]. Use only the numbers provided.',
-    { topic, sources },
-    contract,
   )
 }
 

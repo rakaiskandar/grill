@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { formatPassage, reducePassageContext } from '../../src/extraction/passage-text'
-import { evaluationPrompt, questionPrompt, synthesisPrompt } from '../../src/ai/prompts'
+import { evaluationPrompt, questionPrompt } from '../../src/ai/prompts'
+import { deepDivePrompt, documentEvidence } from '../../src/ai/deep-dive'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 
 it('joins wrapped prose while keeping paragraphs, ligatures, and literal layout readable', () => {
@@ -31,7 +32,7 @@ it('compacts known citation and navigation patterns in prompts while preserving 
   const payload = (prompt: { text: string }) => JSON.parse(prompt.text.split('\n').at(-1)!)
   expect(payload(questionPrompt(raw)).quote).toBe(reduced)
   expect(payload(evaluationPrompt(raw, [])).quote).toBe(reduced)
-  const payloadSource = payload(synthesisPrompt('Efficiency', [quote])).sources[0]
-  expect(payloadSource).toMatchObject({ chipIndex: 1, quoteText: reduced })
+  const deepDive = deepDivePrompt('Efficiency', quote.paperTitle, documentEvidence([quote], quote.documentId))
+  expect(payload(deepDive).evidence[0]).toMatchObject({ number: 1, text: reduced })
   expect(quote.text).toBe(raw)
 })

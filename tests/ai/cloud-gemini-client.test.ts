@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AIError, AIErrorCode } from 'firebase/ai'
 import { cloudGeminiClient } from '../../src/ai/cloud-gemini-client'
-import { questionPrompt, synthesisPrompt } from '../../src/ai/prompts'
+import { questionPrompt } from '../../src/ai/prompts'
 import { deepDivePrompt, documentEvidence } from '../../src/ai/deep-dive'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 const sdk = vi.hoisted(() => ({ check: vi.fn(), model: vi.fn(), generate: vi.fn() }))
@@ -177,7 +177,7 @@ it('bounds synthesis and reports the timeout without another cloud request', asy
     { text: 'Excerpt.', locator: { page: 1 } },
     [],
   )
-  const req = synthesisPrompt('Topic', [quote])
+  const req = deepDivePrompt('Topic', quote.paperTitle, documentEvidence([quote], quote.documentId))
   sdk.model.mockReturnValue({ generateContent: sdk.generate })
   sdk.generate.mockRejectedValueOnce(new DOMException('Timeout has expired.', 'AbortError'))
   await expect(cloudGeminiClient.generate(req, 'gemini-3.5-flash-lite')).rejects.toThrow(

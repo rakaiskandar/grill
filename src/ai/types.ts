@@ -1,9 +1,8 @@
 import type { z } from 'zod'
-export type { SocraticEvaluationResponse, CrossQuoteSynthesisResponse } from './prompts'
-export type { RoutingConfig } from '../firebase/remote-config'
+export type { SocraticEvaluationResponse } from './prompts'
 
 export interface ModelRequest<T> {
-  task: 'question' | 'evaluation' | 'flashcard' | 'synthesis'
+  task: 'question' | 'evaluation' | 'synthesis'
   text: string
   responseSchema: z.ZodType<T>
   images?: { label: string; mimeType: 'image/jpeg'; data: string }[]
