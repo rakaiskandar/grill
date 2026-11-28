@@ -24,7 +24,7 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["src/overlay/index.html", "vendor/pdf.worker.mjs", "sql-wasm.wasm"],
+      "resources": ["src/overlay/index.html", "vendor/pdf.worker.mjs"],
       "matches": ["http://*/*", "https://*/*"]
     }
   ]

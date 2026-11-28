@@ -1,12 +1,10 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest'
-import { resolve } from 'node:path'
-import JSZip from 'jszip'
-import { exportAnki, exportTsv } from '../../src/storage/export-anki'
+import { expect, it } from 'vitest'
+import { exportTsv } from '../../src/storage/export-anki'
 import { exportMarkdown } from '../../src/storage/export-markdown'
 import type { ExportRow } from '../../src/storage/export-fields'
 
-it('packages the deck as an Anki SQLite collection and retains its passage in text exports', async () => {
+it('retains the grounded passage and source in Anki TSV and Markdown exports', () => {
   const row: ExportRow = {
     card: {
       id: 'card',
@@ -32,19 +30,11 @@ it('packages the deck as an Anki SQLite collection and retains its passage in te
       sourceUrl: 'https://example.org',
     },
   }
-  const getURL = vi.fn((name: string) => resolve('node_modules/sql.js/dist', name))
-  vi.stubGlobal('chrome', { runtime: { getURL } })
-  try {
-    const archive = await JSZip.loadAsync(await (await exportAnki([row])).arrayBuffer())
-    const collection = await archive.file('collection.anki2')!.async('uint8array')
-    expect(new TextDecoder().decode(collection.slice(0, 15))).toBe('SQLite format 3')
-    expect(getURL).toHaveBeenCalledWith('sql-wasm.wasm')
-    for (const text of [exportTsv([row]), exportMarkdown([row])]) {
-      expect(text).toContain(row.citation.text)
-      expect(text).toContain('Author2026')
-      expect(text).toContain('p. 3')
-    }
-  } finally {
-    vi.unstubAllGlobals()
+  const tsv = exportTsv([row])
+  expect(tsv).toContain('#separator:Tab\n#html:false\n')
+  for (const text of [tsv, exportMarkdown([row])]) {
+    expect(text).toContain(row.citation.text)
+    expect(text).toContain('Author2026')
+    expect(text).toContain('p. 3')
   }
 })
