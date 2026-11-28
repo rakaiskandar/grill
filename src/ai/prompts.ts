@@ -42,16 +42,21 @@ function request<T>(
   }
 }
 
-export function questionPrompt(quote: string, focus: StudyFocus = 'general') {
+export function questionPrompt(
+  quote: string,
+  focus: StudyFocus = 'general',
+  concept?: { heading: string; claim: string },
+) {
   return request(
     'question',
-    focus === 'general'
+    concept ? 'Ask one question about the selected concept using only information supported by the excerpt.' : focus === 'general'
       ? 'Ask one question testing a specific mechanism or constraint in this excerpt. Name the concept being tested.'
       : 'Ask one question testing the ' +
           studyFocusLabels[focus].toLowerCase() +
           ' explicitly supported by this excerpt. Do not assume this passage represents the entire paper. Name the concept being tested.',
     {
       quote: reducePassageContext(quote),
+      concept,
     },
     z.object({ question: text }),
   )

@@ -13,12 +13,6 @@ export function QuoteTriageList({
 }) {
   return (
     <section>
-      <h2>
-        Prioritized claims <small>{claims.length}</small>
-      </h2>
-      <p className="meta">
-        Suggested study focuses from captured passages. Coverage may be incomplete.
-      </p>
       <ol className="claims">
         {claims.map(c => (
           <li key={c.id}>

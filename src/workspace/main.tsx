@@ -60,8 +60,8 @@ function Workspace() {
   }, [])
 
   return (
-    <main className="workspace">
-      <header className="workspace-header surface">
+    <div className="workspace">
+      <header className="workspace-sidebar surface">
         <Brand />
         <nav aria-label="Workspace">
           {tabs.map(({ id, label, Icon }) => (
@@ -92,36 +92,23 @@ function Workspace() {
           ))}
         </nav>
         {syncConfigured && (
-          <Suspense>
-            <DeckSync />
-          </Suspense>
+          <div className="workspace-sync">
+            <Suspense>
+              <DeckSync />
+            </Suspense>
+          </div>
         )}
       </header>
-      {loading && (
-        <p
-          className="capture-banner"
-          role="status"
-        >
-          Reading the active tab…
-        </p>
-      )}
-      {error && (
-        <p
-          className="capture-banner"
-          role="alert"
-        >
-          {error}
-        </p>
-      )}
-      {view === 'deck' && <DeckReview />}
-      {view === 'references' && <References key={documentId} />}
-      {view === 'deep-dive' && (
-        <ResearchCitations
-          documentId={documentId}
-          loadingSource={loading}
-        />
-      )}
-    </main>
+      <main className="workspace-content">
+        {loading && <p className="capture-banner" role="status">Reading the active tab…</p>}
+        {error && <p className="capture-banner" role="alert">{error}</p>}
+        {view === 'deck' && <DeckReview />}
+        {view === 'references' && <References key={documentId} />}
+        {view === 'deep-dive' && (
+          <ResearchCitations documentId={documentId} loadingSource={loading} />
+        )}
+      </main>
+    </div>
   )
 }
 

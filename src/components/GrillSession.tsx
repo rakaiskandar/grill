@@ -1,3 +1,4 @@
+import { RemoveCard } from './RemoveCard'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SocraticSession } from '../session/socratic-fsm'
 import type { SessionState } from '../session/types'
@@ -5,19 +6,36 @@ import { questionPrompt } from '../ai/prompts'
 import { infer } from '../ai/hybrid-router'
 import { formatPassage } from '../extraction/passage-text'
 import { QuoteTriageList } from './QuoteTriageList'
-import type { RankedCitation } from '../storage/library'
+import { locator, type RankedCitation } from '../storage/library'
 
-export function GrillSession({ claims, active }: { claims: RankedCitation[]; active: boolean }) {
+import type { GroundedCitation } from '../extraction/types'
+
+export function GrillSession({
+  claims,
+  active,
+  targetCitation,
+  concept,
+  onShowSource,
+  onPassageChange,
+}: {
+  claims: RankedCitation[]
+  active: boolean
+  onShowSource?: (quote: GroundedCitation) => void
+  onPassageChange?: () => void
+  targetCitation?: GroundedCitation
+  concept?: { heading: string; claim: string }
+}) {
   const [state, setState] = useState<SessionState>()
   const [quote, setQuote] = useState<RankedCitation>()
   const [error, setError] = useState('')
+  const [removedCardId, setRemovedCardId] = useState<string>()
   const [answer, setAnswer] = useState('')
   const [loading, setLoading] = useState(false)
   const [route, setRoute] = useState('')
   const cloud = useRef(false)
   const session = useRef<SocraticSession | undefined>(undefined)
-  const sheet = useRef<HTMLElement>(null)
-  const toast = useRef<HTMLParagraphElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLDetailsElement>(null)
   const generation = useRef(0)
   const markUnderstood = useCallback(() => {
     generation.current++
@@ -26,54 +44,40 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
     setLoading(false)
     setError('')
   }, [])
-  useEffect(
-    () => () => {
-      generation.current++
-      session.current?.cancel()
-    },
-    [],
-  )
   useEffect(() => {
-    if (quote) sheet.current?.scrollIntoView({ block: 'nearest' })
-  }, [quote])
-  useEffect(() => {
-    if (state?.phase === 'cardGenerated') toast.current?.scrollIntoView({ block: 'nearest' })
-  }, [state?.phase])
-  useEffect(() => {
-    if (!active) return
-    function key(event: KeyboardEvent) {
-      if (
-        !event.isComposing &&
-        (event.ctrlKey || event.metaKey) &&
-        event.key === 'Enter' &&
-        quote
-      ) {
-        event.preventDefault()
-        markUnderstood()
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [active, markUnderstood, quote])
+    if (active && (state?.phase === 'questioning' || state?.phase === 'probing')) input.current?.focus()
+  }, [active, state?.phase, state?.question])
   useEffect(() => {
     if (!active) return
     const routed = (event: Event) => setRoute((event as CustomEvent<string>).detail)
     window.addEventListener('grill-inference-route', routed)
     return () => window.removeEventListener('grill-inference-route', routed)
   }, [active])
+  async function resolveCloudPermission(): Promise<boolean> {
+    try {
+      const res = await chrome.storage.local.get('grill_engine_mode')
+      return (res.grill_engine_mode ?? 'auto') !== 'nano'
+    } catch {
+      return true
+    }
+  }
+
   async function start(citation: RankedCitation) {
     const id = ++generation.current
     session.current?.cancel()
     session.current = undefined
+    onPassageChange?.()
     setQuote(citation)
     setState(undefined)
     setError('')
     setAnswer('')
     setRoute('')
     setLoading(true)
-    const allowCloud = cloud.current
+    const allowCloud = await resolveCloudPermission()
+    if (id !== generation.current) return
+    cloud.current = allowCloud
     try {
-      const { question } = await infer(questionPrompt(citation.text, citation.focus), allowCloud)
+      const { question } = await infer(questionPrompt(citation.text, citation.focus, concept), allowCloud)
       if (id !== generation.current) return
       session.current = new SocraticSession(citation, question, setState, req =>
         infer(req, cloud.current),
@@ -82,7 +86,7 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
     } catch (e) {
       if (id === generation.current) {
         const message = e instanceof Error ? e.message : String(e)
-        setError(message + (allowCloud ? '' : ' You can enable Cloud Gemini fallback and retry.'))
+        setError(message + (allowCloud ? '' : ' You can switch to Auto or Cloud in the engine selector in the toolbar popup.'))
       }
     } finally {
       if (id === generation.current) setLoading(false)
@@ -98,36 +102,30 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
       if (id === generation.current) setError(String(e))
     }
   }
+  const first = targetCitation ?? claims[0]
+  useEffect(() => {
+    if (!active || !first) return
+    void start(targetCitation ? { ...targetCitation, score: 0 } : claims[0])
+    return () => {
+      generation.current++
+      session.current?.cancel()
+    }
+  }, [active, first?.id, first?.text, concept?.heading, concept?.claim])
+
+  if (!first) return <p role="status">No readable passage is available for a question.</p>
   return (
     <>
-      <label className="consent">
-        <input
-          type="checkbox"
-          onChange={e => {
-            cloud.current = e.target.checked
-          }}
-        />
-        Allow Cloud Gemini fallback
-      </label>
-      <QuoteTriageList
-        claims={claims}
-        selected={quote?.id}
-        onSelect={c => void start(c)}
-      />
       {quote && (
-        <section
-          ref={sheet}
-          className="sheet"
-        >
-          <h2>
-            Grill session <small>Probes {state?.probes ?? 0}/2</small>
-          </h2>
-          <blockquote>{formatPassage(quote.text)}</blockquote>
+        <section className="sheet">
+          <header className="session-heading">
+            <h2>{concept?.heading ?? 'Grill session'}</h2>
+            <small>Probes {state?.probes ?? 0}/2</small>
+          </header>
           {loading && <p role="status">Preparing question…</p>}
-          {state && route && <p className="meta">{route}</p>}
           {state && (
             <>
-              <div className="dialogue">
+              {state.turns.length > 0 && <details className="dialogue">
+                <summary>Earlier turns ({state.turns.length})</summary>
                 {state.turns.map((turn, index) => (
                   <div key={index}>
                     <p className="bubble">
@@ -140,7 +138,7 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
                     </p>
                   </div>
                 ))}
-              </div>
+              </details>}
               {['questioning', 'evaluating', 'probing'].includes(state.phase) && (
                 <form
                   onSubmit={e => {
@@ -148,25 +146,35 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
                     void submit()
                   }}
                 >
-                  <p className="bubble">
-                    <b>grill</b>
-                    {state.question}
-                  </p>
+                  <p className="bubble" id="grill-question">{state.question}</p>
                   <label>
                     Your answer
                     <textarea
+                      className="tally-input"
+                      aria-describedby="grill-question"
+                      ref={input}
                       rows={3}
                       value={answer}
                       disabled={state.phase === 'evaluating'}
+                      placeholder="Explain in your own words"
+                      onKeyDown={e => {
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault()
+                          if (answer.trim() && state.phase !== 'evaluating') {
+                            void submit()
+                          }
+                        }
+                      }}
                       onChange={e => setAnswer(e.target.value)}
                     />
                   </label>
                   <button
-                    className="primary"
+                    className="btn-primary"
                     disabled={!answer.trim() || state.phase === 'evaluating'}
                   >
                     {state.phase === 'evaluating' ? 'Evaluating…' : 'Submit answer'}
                   </button>
+                  <small>Ctrl/Cmd + Enter to submit</small>
                 </form>
               )}
               {state.phase === 'mastered' && <p role="status">Marked as understood.</p>}
@@ -175,14 +183,15 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
                   {state.explanation === quote.text ? formatPassage(quote.text) : state.explanation}
                 </p>
               )}
-              {state.phase === 'cardGenerated' && (
-                <p
-                  ref={toast}
-                  className="toast"
-                  role="status"
-                >
-                  Saved to Deck
-                </p>
+              {state.phase === 'cardGenerated' && state.savedCardId && (
+                <div className="actions">
+                  <p className="save-confirmation" role="status">
+                    {removedCardId === state.savedCardId ? 'Removed from deck' : 'Saved to Deck'}
+                  </p>
+                  {removedCardId !== state.savedCardId && (
+                    <RemoveCard id={state.savedCardId} onRemoved={() => setRemovedCardId(state.savedCardId)} />
+                  )}
+                </div>
               )}
               {state.phase === 'missed' && error && (
                 <button
@@ -200,12 +209,33 @@ export function GrillSession({ claims, active }: { claims: RankedCitation[]; act
           )}
           {state?.phase !== 'mastered' && (
             <button
-              className="override"
-              title="Ctrl+Enter or Cmd+Enter"
+              className="btn-secondary"
               onClick={markUnderstood}
             >
               Mark as Understood
             </button>
+          )}
+          {onShowSource ? (
+            <button className="show-evidence" onClick={() => onShowSource(quote)}>
+              {state?.explanation ? 'Show evidence' : 'View source'}
+              {locator(quote) && ' · ' + locator(quote)}
+            </button>
+          ) : (
+            <details className="session-source" key={quote.id}>
+              <summary>View source excerpt</summary>
+              <blockquote>{formatPassage(quote.text)}</blockquote>
+              {route && <p className="meta">{route}</p>}
+            </details>
+          )}
+          {!targetCitation && claims.length > 1 && (
+            <details className="session-source" ref={picker}>
+              <summary>Choose another passage</summary>
+              <QuoteTriageList claims={claims} selected={quote.id} onSelect={citation => {
+                if (picker.current) picker.current.open = false
+                if (citation.id !== quote.id) void start(citation)
+                else input.current?.focus()
+              }} />
+            </details>
           )}
           {!state && error && <button onClick={() => void start(quote)}>Retry question</button>}
           {error && <p role="alert">{error}</p>}

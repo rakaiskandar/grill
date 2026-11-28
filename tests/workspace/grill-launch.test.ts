@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { getReaderLaunch, grillOnSource, launchGrill } from '../../src/shared/grill-launch'
+import { getReaderLaunch, grillOnSource, launchGrill, returnToWorkspace } from '../../src/shared/grill-launch'
 
 const page = { tabId: 17, url: 'https://paper.test/study', title: 'Study' }
 const pdf = { ...page, url: 'https://paper.test/study.pdf' }
@@ -123,4 +123,18 @@ it('focuses the original tab when Grill is launched from a saved document', asyn
   expect(sdk.send).toHaveBeenLastCalledWith(page, 'OPEN_OVERLAY')
   expect(api.tabs.update).toHaveBeenCalledExactlyOnceWith(page.tabId, { active: true })
   expect(api.tabs.create).not.toHaveBeenCalled()
+})
+
+it('returns to the most recently used workspace or opens Deck when none exists', async () => {
+  const api = mockChrome(page.url)
+  const path = api.runtime.getURL('src/workspace/index.html')
+  api.tabs.query.mockResolvedValueOnce([
+    { id: 4, url: path + '?tab=deck', lastAccessed: 10 },
+    { id: 7, url: path + '?tab=deep-dive', lastAccessed: 20 },
+  ])
+  await returnToWorkspace()
+  expect(api.tabs.update).toHaveBeenCalledExactlyOnceWith(7, { active: true })
+  expect(api.tabs.create).not.toHaveBeenCalled()
+  await returnToWorkspace()
+  expect(api.tabs.create).toHaveBeenCalledExactlyOnceWith({ url: path + '?tab=deck' })
 })

@@ -8,6 +8,7 @@ import { copyFile, mkdir } from 'node:fs/promises'
 // CRXJS resolves manifest resources before Rollup writes dist.
 const publicDir = resolve('node_modules/.cache/grill-extension-assets')
 const resources = [
+  { src: 'src/shared/fonts/LICENSE', dest: resolve(publicDir, 'licenses/inter') },
   { src: 'node_modules/pdfjs-dist/build/pdf.worker.mjs', dest: resolve(publicDir, 'vendor') },
   { src: 'node_modules/sql.js/dist/sql-wasm.wasm', dest: publicDir },
 ]

@@ -35,17 +35,19 @@ function PdfReader({
   source,
   selected,
   selectedPage,
+  initialPage,
   navigationKey,
   matches,
 }: {
   source: StoredDocument
   selected?: GroundedCitation
   selectedPage?: number
+  initialPage?: number
   navigationKey?: number
   matches: GroundedCitation[]
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
-  const [page, setPage] = useState(selected?.locator.page ?? 1)
+  const [page, setPage] = useState(selected?.locator.page ?? initialPage ?? 1)
   const [error, setError] = useState('')
   const [highlights, setHighlights] = useState<
     { left: number; top: number; width: number; height: number }[]
@@ -68,7 +70,10 @@ function PdfReader({
         return
       }
       const document = await task.promise
-      if (!controller.signal.aborted) setPdf(document)
+      if (!controller.signal.aborted) {
+        setPage(current => Math.min(current, document.numPages))
+        setPdf(document)
+      }
     }
     void load().catch(e => {
       if (!controller.signal.aborted) setError(String(e))
@@ -137,7 +142,7 @@ function PdfReader({
   useEffect(() => {
     if (highlights.length && selected?.locator.page === page)
       target.current?.scrollIntoView({ block: 'nearest' })
-  }, [highlights, page, selected])
+  }, [highlights, page, selected, navigationKey])
 
   return (
     <>
@@ -198,16 +203,20 @@ function PdfReader({
 
 export function SourceReader({
   source,
+  showTitle = true,
   selected,
   selectedPage,
+  initialPage,
   navigationKey,
   matches,
   onGrill,
   openingGrill,
 }: {
   source?: StoredDocument
+  showTitle?: boolean
   selected?: GroundedCitation
   selectedPage?: number
+  initialPage?: number
   navigationKey?: number
   matches: GroundedCitation[]
   onGrill?: () => void
@@ -251,12 +260,13 @@ export function SourceReader({
           </div>
         )}
       </header>
-      {source && <h3>{source.title}</h3>}
+      {showTitle && source && <h3>{source.title}</h3>}
       {source?.pdfUrl || source?.pdfBytes ? (
         <PdfReader
           key={source.id}
           source={source}
           selected={selected}
+          initialPage={initialPage}
           selectedPage={selectedPage}
           navigationKey={navigationKey}
           matches={matches}

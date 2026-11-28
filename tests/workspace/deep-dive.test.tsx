@@ -95,7 +95,7 @@ it('sends the complete PDF only after consent and navigates citations beyond ext
     const citation = container.querySelector<HTMLButtonElement>('.synthesis .chip')!
     expect(citation.textContent).toContain('page')
     await act(async () => {
-      citation.click()
+      container.querySelector<HTMLButtonElement>('.synthesis-header button')!.click()
     })
     expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 4 of 8')
     const renders = getPage.mock.calls.length
@@ -167,7 +167,7 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  const readerTitle = () => container.querySelector('.reader-pane h3')?.textContent
+  const readerTitle = () => container.querySelector('.deep-dive-toolbar .deep-dive-source')?.textContent
   const passageList = () => container.querySelector('.passage-list')?.textContent
 
   try {
@@ -180,6 +180,7 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
       )
     })
     expect(readerTitle()).toBe(active.title)
+    expect(container.querySelector('.deep-dive-toolbar label')?.textContent).toContain('Change source')
     expect(passageList()).toContain(active.chunks[0].text)
     expect(passageList()).not.toContain(first.chunks[0].text)
     expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', active.id)
@@ -195,6 +196,26 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
     )
     expect(mocks.infer.mock.calls[0][0].text).toContain(active.chunks[0].text)
     expect(mocks.infer.mock.calls[0][0].text).not.toContain(first.chunks[0].text)
+    const reader = container.querySelector('.reader-pane')
+    mocks.infer.mockResolvedValueOnce({ question: 'What do the intervals measure?' })
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-grill-key="insight-0"]')!.click())
+    expect(container.querySelector('.spotlight')).toBeNull()
+    expect(container.querySelector('.deep-dive-toolbar select')).toBeNull()
+    expect(readerTitle()).toBe(active.title)
+    expect(container.querySelector('.reader-pane')).toBe(reader)
+    expect(container.querySelector('.active-passage')).toBeNull()
+    const answer = container.querySelector<HTMLTextAreaElement>('.sheet textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(answer, 'My draft')
+      answer.dispatchEvent(new Event('input', { bubbles: true }))
+      container.querySelector<HTMLButtonElement>('.show-evidence')!.click()
+    })
+    expect(container.querySelector('.active-passage')?.textContent).toBe(active.chunks[0].text)
+    await act(async () => container.querySelector<HTMLButtonElement>('.back-to-question')!.click())
+    expect(container.querySelector('.sheet textarea')).toBe(answer)
+    expect(answer.value).toBe('My draft')
+    await act(async () => container.querySelector<HTMLButtonElement>('.research-pane .pane-header button')!.click())
+    expect(container.querySelector('input[type="search"]')).toBeTruthy()
     await act(async () => {
       container.querySelector<HTMLButtonElement>('.synthesis .chip')!.click()
     })

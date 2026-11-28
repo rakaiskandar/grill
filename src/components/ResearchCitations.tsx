@@ -1,7 +1,7 @@
 import { useTransientStatus } from '../shared/useTransientStatus'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZodError } from 'zod'
-import { ArrowUpRight, BookOpen, Copy, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Copy, Flame as FlameIcon, Search, Trash2 } from 'lucide-react'
 import { infer } from '../ai/hybrid-router'
 import {
   deepDivePrompt,
@@ -20,9 +20,12 @@ import {
   searchCitations,
 } from '../storage/library'
 import { openGrillDB, type StoredDocument } from '../storage/db'
+import { useGrillReader } from '../shared/useGrillReader'
 import { SourceReader } from '../workspace/SourceReader'
 import { grillOnSource } from '../shared/grill-launch'
+import { GrillSession } from './GrillSession'
 
+const emptyMatches: GroundedCitation[] = []
 const PASSAGE_PAGE_SIZE = 10
 
 function CopyButtons({
@@ -116,12 +119,14 @@ export function References() {
 
   return (
     <div className="workspace-grid library-grid">
-      <aside className="surface pane library-pane">
+      <header className="workspace-toolbar">
         <div className="pane-title">
           <BookOpen size={19} />
           <h1>References</h1>
           <span className="pill">{sources?.length ?? 0}</span>
         </div>
+      </header>
+      <aside className="surface pane library-pane" aria-label="Saved references">
         <ul className="item-list">
           {sources?.map(({ source: doc, passages }) => (
             <li key={doc.id}>
@@ -191,7 +196,7 @@ export function References() {
                 </p>
                 <div className="actions">
                   <button
-                    className="primary"
+                    className="btn-primary"
                     disabled={deleting}
                     onClick={() => void removeReference()}
                   >
@@ -266,8 +271,13 @@ export function ResearchCitations({
   const [selectedPage, setSelectedPage] = useState<number>()
   const [navigationKey, setNavigationKey] = useState(0)
   const [selectedId, setSelectedId] = useState<string>()
+  const panes = useGrillReader()
+  const insightPosition = useRef(0)
+  const launchButton = useRef<HTMLElement | null>(null)
+  const [grillCitation, setGrillCitation] = useState<GroundedCitation>()
   const [generating, setGenerating] = useState(false)
   const [openingGrill, setOpeningGrill] = useState(false)
+  const [concept, setConcept] = useState<{ heading: string; claim: string }>()
   const [error, setError] = useState('')
   const version = useRef(0)
   const operation = useRef<AbortController | undefined>(undefined)
@@ -378,6 +388,25 @@ export function ResearchCitations({
     }
   }
 
+  function startGrill(citation: GroundedCitation, focus?: { heading: string; claim: string }) {
+    insightPosition.current = panes.panel.current?.scrollTop ?? 0
+    launchButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    panes.reset()
+    setConcept(focus)
+    setGrillCitation(citation)
+  }
+
+  function backToInsights() {
+    panes.reset()
+    setGrillCitation(undefined)
+    requestAnimationFrame(() => {
+      if (panes.panel.current) panes.panel.current.scrollTop = insightPosition.current
+      const key = launchButton.current?.dataset.grillKey
+      const trigger = Array.from(panes.panel.current?.querySelectorAll<HTMLButtonElement>('[data-grill-key]') ?? [])
+        .find(button => button.dataset.grillKey === key)
+      trigger?.focus({ preventScroll: true })
+    })
+  }
   function showEvidence(index: number) {
     const item = explanation?.evidence[index - 1]
     if (!item) return
@@ -388,190 +417,237 @@ export function ResearchCitations({
 
   return (
     <>
-      <form
-        className="spotlight"
-        onSubmit={e => {
-          e.preventDefault()
-          void explore()
-        }}
-      >
-        <Search size={22} />
-        <input
-          aria-label="Search topics"
-          type="search"
-          value={query}
-          maxLength={1000}
-          placeholder="What do you want to understand about this source?"
-          onChange={e => {
-            setQuery(e.target.value)
-          }}
-        />
-        <button
-          type="submit"
-          disabled={loading || !source || generating}
-        >
-          Explore
-        </button>
-      </form>
-      <div className="workspace-grid research-grid">
+      <header className="workspace-toolbar deep-dive-toolbar">
+        <div className="deep-dive-heading">
+          <h1>Deep Dive</h1>
+          {source && <p className="deep-dive-source">{source.title}</p>}
+        </div>
+        {source && !grillCitation && sources && sources.length > 1 && (
+          <label className="filter-label deep-dive-picker">
+            Change source
+            <select value={source.id} onChange={e => setSourceId(e.target.value)}>
+              {sources.map(doc => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
+            </select>
+          </label>
+        )}
+        {!grillCitation && (
+          <form
+            className="spotlight"
+            role="search"
+            aria-label="Explore source"
+            onSubmit={e => {
+              e.preventDefault()
+              void explore()
+            }}
+          >
+            <Search size={19} aria-hidden="true" />
+            <input
+              aria-label="Search topics"
+              type="search"
+              value={query}
+              maxLength={1000}
+              placeholder="What do you want to understand about this source?"
+              onChange={e => setQuery(e.target.value)}
+            />
+            <button type="submit" disabled={loading || !source || generating}>
+              Explore
+            </button>
+          </form>
+        )}
+      </header>
+      <div className={'workspace-grid research-grid' + (grillCitation ? ' grill-split' : '')} data-source-visible={panes.sourceVisible}>
+        {grillCitation && <button ref={panes.back} className="back-to-question" onClick={panes.backToQuestion}>Back to question</button>}
         <SourceReader
           source={source}
-          selected={selected}
-          selectedPage={selectedPage}
-          navigationKey={navigationKey}
-          matches={readerMatches}
+          showTitle={false}
+          selected={grillCitation ? panes.evidence : selected}
+          selectedPage={grillCitation ? undefined : selectedPage}
+          navigationKey={grillCitation ? panes.navigationKey : navigationKey}
+          matches={grillCitation ? emptyMatches : readerMatches}
           openingGrill={openingGrill}
-          onGrill={() => void openGrill()}
+          onGrill={grillCitation ? undefined : () => void openGrill()}
         />
-        <section className="surface pane research-pane">
+        <section className="surface pane research-pane grill-pane" ref={panes.panel}>
           <header className="pane-header">
-            <h1>Deep Dive</h1>
-          </header>
-          {source && (
-            <label className="filter-label">
-              Source document
-              <select
-                value={source.id}
-                onChange={e => {
-                  setSourceId(e.target.value)
-                }}
+            <h2>{grillCitation ? 'Socratic Interrogation' : 'Insights'}</h2>
+            {grillCitation && (
+              <button
+                type="button"
+                className="inline-grill-btn"
+                onClick={backToInsights}
               >
-                {sources?.map(doc => (
-                  <option
-                    key={doc.id}
-                    value={doc.id}
-                  >
-                    {doc.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <div className="dive-consent">
-            {(source?.pdfUrl || source?.pdfBytes) && (
-              <>
-                <label className="consent">
-                  <input
-                    type="checkbox"
-                    checked={allowPdf}
-                    onChange={e => setAllowPdf(e.target.checked)}
-                  />
-                  Also allow Cloud Gemini to read the original PDF - all pages, tables, and figures
-                </label>
-              </>
+                ← Back to insights
+              </button>
             )}
-          </div>
-          <p className="meta">
-            {allowPdf && (source?.pdfUrl || source?.pdfBytes)
-              ? 'Explore reads the original PDF across all pages. Limits: 10 MB and 300 pages.'
-              : ''}
-          </p>
-          {!explanation && !generating && (
-            <p>
-              Enter a topic to find explanations grounded in this source. Original excerpts remain
-              available below.
-            </p>
-          )}
-          {generating && <p role="status">Preparing evidence and writing cited explanations…</p>}
-          {current && explanation && (
-            <section
-              className="dive-results"
-              aria-label="AI explanations"
-            >
-              {explanation.response.status === 'insufficient' && (
-                <p role="status">Insufficient evidence: {explanation.response.message}</p>
-              )}
-              {explanation.response.insights.map((insight, i) => (
-                <article
-                  className="synthesis"
-                  key={i}
-                >
-                  <h2>{insight.heading}</h2>
-                  {insight.claims.map((claim, j) => (
-                    <p key={j}>
-                      {claim.text}
-                      {[...new Set(claim.sources)].map(index => {
-                        const item = explanation.evidence[index - 1]
-                        return (
-                          <button
-                            className="chip"
-                            key={index}
-                            onClick={() => showEvidence(index)}
-                            title={
-                              item?.kind === 'page'
-                                ? 'Page ' + item.page + ' (page reference)'
-                                : item?.kind === 'passage'
-                                  ? locator(item.citation)
-                                  : ''
-                            }
-                            aria-label={'Show source [' + index + ']'}
-                          >
-                            {index}
-                            {item?.kind === 'page' && <span className="citation-kind"> page</span>}
-                          </button>
-                        )
-                      })}
-                    </p>
-                  ))}
-                </article>
-              ))}
-            </section>
-          )}
-          {loading ? (
-            <p role="status">Finding passages…</p>
+          </header>
+          {grillCitation ? (
+            <GrillSession
+              claims={[]}
+              active={true}
+              targetCitation={grillCitation}
+              concept={concept}
+              onShowSource={panes.showSource}
+            />
           ) : (
-            !matches.length &&
-            !error && (
-              <p role="status">
-                {source
-                  ? 'No captured text is available. For a PDF, enable original PDF access to explore its pages.'
-                  : 'Open Deep Dive on a source to add it.'}
-              </p>
-            )
-          )}
-          <details className="original-excerpts">
-            <summary>Original excerpts ({matches.length})</summary>
-            {selected && !matches.some(quote => quote.id === selected.id) && (
-              <div className="passage">
-                <p className="meta">{locator(selected)}</p>
-                <blockquote>{formatPassage(selected.text)}</blockquote>
-                <CopyButtons
-                  source={source}
-                  quote={selected.text}
-                />
-              </div>
-            )}
-            <ul className="passage-list">
-              {matches.map(quote => (
-                <li
-                  className="passage"
-                  key={quote.id}
+            <>
+              {(source?.pdfUrl || source?.pdfBytes) && (
+                <div className="dive-consent">
+                  <label className="consent">
+                    <input type="checkbox" checked={allowPdf} onChange={e => setAllowPdf(e.target.checked)} />
+                    Allow Cloud Gemini to read the original PDF
+                  </label>
+                  {allowPdf && <p className="meta">Explore reads the original PDF across all pages. Limits: 10 MB and 300 pages.</p>}
+                </div>
+              )}
+              {!explanation && !generating && (
+                <p>
+                  Enter a topic to find explanations grounded in this source. Original excerpts remain
+                  available below.
+                </p>
+              )}
+              {generating && <p role="status">Preparing evidence and writing cited explanations…</p>}
+              {current && explanation && (
+                <section
+                  className="dive-results"
+                  aria-label="AI explanations"
                 >
-                  <button
-                    className="passage-select"
-                    aria-pressed={quote.id === selected?.id}
-                    onClick={() => {
-                      setSelectedId(quote.id)
-                      setSelectedPage(undefined)
-                      setNavigationKey(value => value + 1)
-                    }}
-                  >
-                    <strong>{quote.paperTitle}</strong>
-                    <span className="meta">
-                      {[quote.citationKey, locator(quote)].filter(Boolean).join(' · ')}
-                    </span>
-                    <span className="excerpt">{formatPassage(quote.text)}</span>
-                  </button>
-                  {quote.id === selected?.id && (
-                    <CopyButtons
-                      source={source?.id === quote.documentId ? source : undefined}
-                      quote={quote.text}
-                    />
+                  {explanation.response.status === 'insufficient' && (
+                    <p role="status">Insufficient evidence: {explanation.response.message}</p>
                   )}
-                </li>
-              ))}
-            </ul>
-          </details>
+                  {explanation.response.insights.map((insight, i) => (
+                    <article
+                      className="synthesis tally-card"
+                      key={i}
+                    >
+                      <div className="synthesis-header">
+                        <h2>{insight.heading}</h2>
+                        {(() => {
+                          const indices = insight.claims.flatMap(claim => claim.sources)
+                          const cited = indices.map(index => explanation.evidence[index - 1])
+                          const passage = cited.find(item => item.kind === 'passage')
+                          const citation = passage?.citation ?? matches.find(row =>
+                            cited.some(item => item.kind === 'page' && item.page === row.locator.page),
+                          )
+                          if (citation) {
+                            const claim = insight.claims.find(claim => claim.sources.some(index => {
+                              const item = explanation.evidence[index - 1]
+                              return item.kind === 'passage'
+                                ? item.citation.id === citation.id
+                                : item.page === citation.locator.page
+                            }))!
+                            return (
+                              <button className="inline-grill-btn" data-grill-key={`insight-${i}`} onClick={() => startGrill(citation, {
+                                heading: insight.heading, claim: claim.text,
+                              })}>
+                                <FlameIcon size={14} /> Grill Me on This
+                              </button>
+                            )
+                          }
+                          return <button title="This insight cites a page without a captured passage" onClick={() => showEvidence(indices[0])}>View cited page</button>
+                        })()}
+                      </div>
+                      {insight.claims.map((claim, j) => (
+                        <p key={j}>
+                          {claim.text}
+                          {[...new Set(claim.sources)].map(index => {
+                            const item = explanation.evidence[index - 1]
+                            return (
+                              <button
+                                className="chip"
+                                key={index}
+                                onClick={() => showEvidence(index)}
+                                title={
+                                  item?.kind === 'page'
+                                    ? 'Page ' + item.page + ' (page reference)'
+                                    : item?.kind === 'passage'
+                                      ? locator(item.citation)
+                                      : ''
+                                }
+                                aria-label={'Show source [' + index + ']'}
+                              >
+                                [{index}]
+                                {item?.kind === 'page' && <span className="citation-kind"> page</span>}
+                              </button>
+                            )
+                          })}
+                        </p>
+                      ))}
+                    </article>
+                  ))}
+                </section>
+              )}
+              {loading ? (
+                <p role="status">Finding passages…</p>
+              ) : (
+                !matches.length &&
+                !error && (
+                  <p role="status">
+                    {source
+                      ? 'No captured text is available. For a PDF, enable original PDF access to explore its pages.'
+                      : 'Open Deep Dive on a source to add it.'}
+                  </p>
+                )
+              )}
+              <details className="original-excerpts">
+                <summary>Original excerpts ({matches.length})</summary>
+                {selected && !matches.some(quote => quote.id === selected.id) && (
+                  <div className="passage">
+                    <p className="meta">{locator(selected)}</p>
+                    <blockquote>{formatPassage(selected.text)}</blockquote>
+                    <CopyButtons
+                      quote={selected.text}
+                    />
+                      <button
+                        type="button"
+                        className="inline-grill-btn"
+                        data-grill-key={selected.id}
+                        onClick={() => startGrill(selected)}
+                      >
+                        <FlameIcon size={12} /> Grill Me on This
+                      </button>
+                  </div>
+                )}
+                <ul className="passage-list">
+                  {matches.map(quote => (
+                    <li
+                      className="passage"
+                      key={quote.id}
+                    >
+                      <button
+                        className="passage-select"
+                        aria-pressed={quote.id === selected?.id}
+                        onClick={() => {
+                          setSelectedId(quote.id)
+                          setSelectedPage(undefined)
+                          setNavigationKey(value => value + 1)
+                        }}
+                      >
+                        <strong>{quote.paperTitle}</strong>
+                        <span className="meta">
+                          {[quote.citationKey, locator(quote)].filter(Boolean).join(' · ')}
+                        </span>
+                        <span className="excerpt">{formatPassage(quote.text)}</span>
+                      </button>
+                        <button
+                          type="button"
+                          className="inline-grill-btn"
+                          data-grill-key={quote.id}
+                          onClick={() => startGrill(quote)}
+                        >
+                          <FlameIcon size={12} /> Grill Me
+                        </button>
+                      {quote.id === selected?.id && (
+                        <CopyButtons
+                          quote={quote.text}
+                        />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </>
+          )}
+
           {error && <p role="alert">{error}</p>}
         </section>
       </div>

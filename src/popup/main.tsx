@@ -9,8 +9,8 @@ import {
   ScanSearch,
 } from 'lucide-react'
 import { Brand } from '../components/Brand'
-import { nanoAvailability } from '../ai/nano-client'
-import { refreshRoutingConfig, routingConfig } from '../firebase/remote-config'
+import { EngineBadge } from '../components/EngineBadge'
+import { refreshRoutingConfig } from '../firebase/remote-config'
 import {
   canRead,
   isPdfUrl,
@@ -26,7 +26,6 @@ import '../shared/theme.css'
 function Popup() {
   const [source, setSource] = useState<TabSource | null>()
   const [fileBlocked, setFileBlocked] = useState(false)
-  const [route, setRoute] = useState('Checking AI')
   const [count, setCount] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -55,18 +54,6 @@ function Popup() {
         setError(String(e))
       })
     void refreshRoutingConfig().catch(() => undefined)
-    void Promise.all([nanoAvailability(), routingConfig()])
-      .then(([availability, config]) => {
-        const model = config.cloud_model
-        setRoute(
-          config.local_enabled && availability === 'available'
-            ? 'Nano'
-            : model === 'gemini-3.5-flash-lite'
-              ? 'Cloud Gemini 3.5 Flash-Lite'
-              : model,
-        )
-      })
-      .catch(() => setRoute('Cloud Gemini'))
     void openGrillDB()
       .then(db => db.getAll('cards'))
       .then(cards => setCount(cards.filter(card => !card.archived).length))
@@ -96,18 +83,12 @@ function Popup() {
     <main className="popup surface">
       <header className="topline">
         <Brand />
-        <span
-          className="badge"
-          title={route}
-        >
-          <i />
-          <span>{route}</span>
-        </span>
+        <EngineBadge />
       </header>
       <section className="tab-summary">
         <span className="eyebrow">
           <BookOpen size={13} />
-          {source ? (isPdf ? 'ACTIVE PDF' : 'ACTIVE TAB') : 'SOURCE'}
+          {source ? (isPdf ? (source.url.startsWith('file:') ? 'LOCAL PDF' : 'ACTIVE PDF') : 'ACTIVE TAB') : 'SOURCE'}
         </span>
         <h1 title={source?.title}>
           {source?.title ?? (source === undefined ? 'Detecting tab' : 'No readable tab')}

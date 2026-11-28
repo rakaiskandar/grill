@@ -1,3 +1,5 @@
+import { RemoveCard } from './RemoveCard'
+import { useTransientStatus } from '../shared/useTransientStatus'
 import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
@@ -76,7 +78,7 @@ export function DeckReview() {
   const [draft, setDraft] = useState<CardDraft>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useTransientStatus()
   const saving = useRef(false)
   const refreshVersion = useRef(0)
   const filtered =
@@ -188,12 +190,26 @@ export function DeckReview() {
 
   return (
     <div className="workspace-grid deck-grid">
-      <aside className="surface pane library-pane">
+      <header className="workspace-toolbar">
         <div className="pane-title">
           <Layers3 size={19} />
           <h1>Deck</h1>
           <span className="pill">{filtered.length}</span>
         </div>
+        <div className="actions" role="group" aria-label="Export filtered cards">
+          {(['tsv', 'md'] as const).map(format => (
+            <button
+              key={format}
+              disabled={!filtered.length}
+              onClick={() => void download(filtered, format).catch(e => setError(String(e)))}
+            >
+              <ArrowDownToLine size={15} />
+              {format === 'tsv' ? 'Anki TSV' : 'Markdown'}
+            </button>
+          ))}
+        </div>
+      </header>
+      <aside className="surface pane library-pane" aria-label="Flashcard list">
         <label className="filter-label">
           Source document
           <select
@@ -270,24 +286,7 @@ export function DeckReview() {
         )}
       </aside>
       <section className="surface pane detail-pane">
-        <header className="pane-header">
-          <div>
-            <span className="eyebrow">YOUR DECK</span>
-            <h2>{draft ? 'Edit flashcard' : 'Flashcard'}</h2>
-          </div>
-          <div className="actions">
-            {(['tsv', 'md'] as const).map(format => (
-              <button
-                key={format}
-                disabled={!filtered.length}
-                onClick={() => void download(filtered, format).catch(e => setError(String(e)))}
-              >
-                <ArrowDownToLine size={15} />
-                {format === 'tsv' ? 'Anki TSV' : 'Markdown'}
-              </button>
-            ))}
-          </div>
-        </header>
+        <h2>{draft ? 'Edit flashcard' : 'Flashcard'}</h2>
         {entry ? (
           <>
             <div className="deck-card-meta">
@@ -353,7 +352,7 @@ export function DeckReview() {
                       Cancel
                     </button>
                     <button
-                      className="primary"
+                      className="btn-primary"
                       type="submit"
                       disabled={busy || !dirty || !draft.front.trim() || !draft.back.trim()}
                     >
@@ -404,6 +403,19 @@ export function DeckReview() {
                       <Archive size={15} />
                       {entry.card.archived ? 'Restore card' : 'Archive card'}
                     </button>
+                    <RemoveCard
+                      key={entry.card.id}
+                      id={entry.card.id}
+                      disabled={busy}
+                      onBusy={setBusy}
+                      onRemoved={() => {
+                        ++refreshVersion.current
+                        setRows(current => current?.filter(row => row.card.id !== entry.card.id))
+                        if (source && !rows?.some(({ card }) => card.id !== entry.card.id && card.documentId === source)) setSource('')
+                        select('')
+                        setStatus('Card removed from this device.')
+                      }}
+                    />
                   </div>
                 </div>
               </>

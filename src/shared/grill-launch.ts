@@ -1,6 +1,6 @@
 import type { Paper } from '../extraction/types'
 import { ingest } from '../storage/library'
-import { canRead, captureSource, sendToPage, sourceFromTab, type TabSource } from './active-source'
+import { canRead, captureSource, sendToPage, sourceFromTab, workspaceUrl, type TabSource } from './active-source'
 import { randomId } from './id'
 
 interface ReaderLaunch {
@@ -80,4 +80,13 @@ export async function grillOnSource(paper: Paper) {
   if (!source) throw new Error('Grill could not read the original source tab.')
   await launchGrill(source, address(source.url) === address(paper.sourceUrl) ? paper.id : undefined)
   await chrome.tabs.update(tab.id, { active: true })
+}
+
+export async function returnToWorkspace() {
+  const path = chrome.runtime.getURL('src/workspace/index.html')
+  const tabs = await chrome.tabs.query({ currentWindow: true })
+  const workspace = tabs.filter(tab => tab.url?.split(/[?#]/, 1)[0] === path)
+    .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0]
+  if (workspace?.id !== undefined) await chrome.tabs.update(workspace.id, { active: true })
+  else await chrome.tabs.create({ url: workspaceUrl('deck') })
 }

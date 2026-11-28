@@ -13,6 +13,17 @@ it('retries the selected question with cloud consent and displays provider error
     .mockResolvedValueOnce({ question: 'How does compression improve throughput?' })
   vi.stubGlobal('LanguageModel', { availability: async () => 'unavailable' })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const storageState: Record<string, string> = { grill_engine_mode: 'nano' }
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: {
+        get: vi.fn(async (key: string) => ({ [key]: storageState[key] })),
+        set: vi.fn(async (items: Record<string, string>) => {
+          Object.assign(storageState, items)
+        }),
+      },
+    },
+  })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -29,17 +40,15 @@ it('retries the selected question with cloud consent and displays provider error
     await act(async () => {
       root.render(
         <GrillSession
-          claims={[{ ...citation, score: 1, focus: 'mechanism' }]}
+          claims={[{ ...citation, score: 1, focus: 'mechanism' }, { ...citation, id: 'second', text: 'Caching avoids repeated work.', score: 0 }]}
           active
         />,
       )
     })
-    expect(container.querySelector('.claims')?.textContent).toContain('Method or mechanism')
-    expect(container.querySelector('.claims')?.textContent).not.toContain('Score ')
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('.claims button')!.click()
-    })
-    expect(error()).toContain('enable Cloud Gemini fallback and retry')
+    const chooser = container.querySelector('.claims')!.closest('details')!
+    expect(chooser.open).toBe(false)
+    expect(container.querySelector('blockquote')!.closest('details')!.open).toBe(false)
+    expect(error()).toContain('You can switch to Auto or Cloud in the engine selector in the toolbar popup')
     expect(cloud).not.toHaveBeenCalled()
     expect(button('Mark as Understood')).toBeDefined()
     expect(container.querySelector('blockquote')?.textContent).toBe(
@@ -47,7 +56,7 @@ it('retries the selected question with cloud consent and displays provider error
     )
 
     await act(async () => {
-      container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()
+      storageState.grill_engine_mode = 'auto'
     })
     await act(async () => {
       button('Retry question').click()
@@ -66,6 +75,38 @@ it('retries the selected question with cloud consent and displays provider error
     )
     expect(container.querySelector('.sheet .meta')?.textContent).toBe('Cloud Gemini')
     expect(error()).toBeUndefined()
+    expect(document.activeElement).toBe(container.querySelector('textarea'))
+    expect(chooser.open).toBe(false)
+    const field = container.querySelector('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, 'Less data to send.')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    expect(field.dispatchEvent(enter)).toBe(true)
+    cloud.mockResolvedValueOnce({ verdict: 'partial_probing', reasoning: 'Explain the mechanism.', probe_question: 'Why does size matter?' })
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(container.querySelector('form')?.textContent).toContain('Why does size matter?')
+    expect(document.activeElement).toBe(field)
+    await act(async () => chooser.querySelector('summary')!.click())
+    expect(container.querySelector('form')?.textContent).toContain('Why does size matter?')
+    cloud.mockResolvedValueOnce({ question: 'What does caching avoid?' })
+    await act(async () => chooser.querySelectorAll('button')[1].click())
+    expect(container.querySelector('form')?.textContent).toContain('What does caching avoid?')
+    expect(chooser.open).toBe(false)
+    expect(cloud.mock.lastCall?.[0].text).toContain('Caching avoids repeated work.')
+    const target = { ...citation, id: 'target', text: 'Batching amortizes setup costs.' }
+    cloud.mockResolvedValueOnce({ question: 'Why does batching reduce overhead?' })
+    await act(async () => root.render(
+      <GrillSession active claims={[{ ...citation, score: 1 }]} targetCitation={target}
+        concept={{ heading: 'Batching', claim: 'Setup costs are shared.' }} />,
+    ))
+    expect(container.querySelector('form')?.textContent).toContain('Why does batching reduce overhead?')
+    expect(container.querySelector('.claims')).toBeNull()
+    expect(cloud.mock.lastCall?.[0].text).toContain(target.text)
+    expect(cloud.mock.lastCall?.[0].text).toContain('Setup costs are shared.')
   } finally {
     await act(async () => {
       root.unmount()

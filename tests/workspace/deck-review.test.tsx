@@ -5,8 +5,8 @@ import { DeckReview } from '../../src/components/DeckReview'
 import type { Card } from '../../src/storage/db'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), edit: vi.fn() }))
-vi.mock('../../src/storage/db', () => ({ openGrillDB: mocks.open, editCard: mocks.edit }))
+const mocks = vi.hoisted(() => ({ open: vi.fn(), edit: vi.fn(), remove: vi.fn() }))
+vi.mock('../../src/storage/db', () => ({ openGrillDB: mocks.open, editCard: mocks.edit, removeCard: mocks.remove }))
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.resetAllMocks()
@@ -216,6 +216,26 @@ it('never saves an edit into another card if the edited card disappears during r
     expect(mocks.edit).not.toHaveBeenCalled()
     await ui.click('Cancel edit')
     expect(ui.container.querySelector('.flashcard-text')?.textContent).toBe('Question two')
+  } finally {
+    await ui.close()
+  }
+})
+
+it('removes only the confirmed card and keeps the other card available', async () => {
+  const ui = await setup()
+  try {
+    const initial = ui.container.querySelector('.flashcard-text')!.textContent
+    const id = ui.cards.find(card => card.front === initial)!.id
+    await ui.click('Remove from deck')
+    expect(ui.container.querySelector('dialog[open]')).toBeTruthy()
+    await ui.click('Cancel')
+    expect(ui.container.querySelector('dialog')).toBeNull()
+    expect(mocks.remove).not.toHaveBeenCalled()
+    await ui.click('Remove from deck')
+    await ui.click('Remove card')
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(id)
+    expect(ui.container.querySelector('.flashcard-text')?.textContent).not.toBe(initial)
+    expect(ui.container.querySelectorAll('.item-list li')).toHaveLength(1)
   } finally {
     await ui.close()
   }

@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { X } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { GrillSession } from '../components/GrillSession'
 import { canRead, captureSource, sourceFromTab } from '../shared/active-source'
-import { getReaderLaunch } from '../shared/grill-launch'
+import { getReaderLaunch, returnToWorkspace } from '../shared/grill-launch'
 import { extractRemotePdf } from '../extraction/remote-pdf-streamer'
 import { openGrillDB, type StoredDocument } from '../storage/db'
 import { ingest, rankCitations, searchCitations, type RankedCitation } from '../storage/library'
+import { useGrillReader } from '../shared/useGrillReader'
 import { SourceReader } from '../workspace/SourceReader'
 import '../shared/theme.css'
 
+const noMatches: RankedCitation[] = []
 const token = location.hash.slice(1)
 const standalone = parent === window && token.startsWith('reader-')
 
@@ -18,9 +20,11 @@ function Overlay() {
   const [claims, setClaims] = useState<RankedCitation[]>()
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
+  const [navigationError, setNavigationError] = useState('')
   const [authorized, setAuthorized] = useState(false)
   const [reader, setReader] = useState<StoredDocument>()
-  const [open, setOpen] = useState(true)
+  const panes = useGrillReader()
+  const [initialPage, setInitialPage] = useState(1)
   useEffect(() => {
     let active = true
     async function load() {
@@ -46,6 +50,8 @@ function Overlay() {
         if (!source) throw new Error('The captured source is unavailable.')
         const ranked = rankCitations(await searchCitations('', source.id))
         if (active) {
+          const page = Number(new URLSearchParams(new URL(launch.source.url).hash.slice(1)).get('page'))
+          if (Number.isSafeInteger(page) && page > 0) setInitialPage(page)
           setReader(source)
           setTitle(source.title)
           setClaims(ranked)
@@ -73,30 +79,27 @@ function Overlay() {
       active = false
     }
   }, [])
-  function close() {
-    if (standalone) {
-      setOpen(false)
-      return
+  async function backToWorkspace() {
+    try {
+      await returnToWorkspace()
+    } catch (cause) {
+      setNavigationError(String(cause))
     }
-    // The isolated content script checks this frame and its extension origin.
-    parent.postMessage({ type: 'GRILL_OVERLAY_CLOSE' }, '*')
   }
   if (!authorized) return null
   const session = (
     <aside
-      className={standalone ? 'overlay surface reader-overlay' : 'overlay surface'}
+      ref={panes.panel}
+      className={standalone ? 'overlay surface grill-pane' : 'overlay surface'}
       aria-label="Grill session"
     >
       <header className="topline">
         <Brand />
-        <button
-          className="icon-button"
-          aria-label="Close grill"
-          onClick={close}
-        >
-          <X size={19} />
+        <button className="workspace-return" onClick={() => void backToWorkspace()}>
+          <ArrowLeft size={15} /> Back to workspace
         </button>
       </header>
+      {navigationError && <p role="alert">{navigationError}</p>}
       {title && (
         <p
           className="overlay-title"
@@ -109,6 +112,8 @@ function Overlay() {
         <p role="alert">{error}</p>
       ) : claims ? (
         <GrillSession
+          onShowSource={standalone ? panes.showSource : undefined}
+          onPassageChange={standalone ? panes.reset : undefined}
           claims={claims}
           active
         />
@@ -119,17 +124,18 @@ function Overlay() {
   )
   if (!standalone) return session
   return (
-    <main className="standalone-reader">
-      <div className="actions">
-        {!open && <button onClick={() => setOpen(true)}>Grill Me</button>}
-      </div>
+    <main className="standalone-reader grill-split" data-source-visible={panes.sourceVisible}>
+      <button ref={panes.back} className="back-to-question" onClick={panes.backToQuestion}>Back to question</button>
       {reader && (
         <SourceReader
           source={reader}
-          matches={[]}
+          initialPage={initialPage}
+          selected={panes.evidence}
+          navigationKey={panes.navigationKey}
+          matches={noMatches}
         />
       )}
-      {open && session}
+      {session}
     </main>
   )
 }
