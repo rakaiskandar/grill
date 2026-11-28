@@ -2,7 +2,7 @@
 
 - **Author** rakaiskandar
 - **Date** 2026-11-24
-- **Updated** 2026-11-28
+- **Updated** 2026-11-29
 - **Status** Implementation specification
 - **Deep Dive explanation scope** Approved; implementation requested 2026-11-25
 - **Tally Blue UI & Research Studio scope** Approved; implementation requested 2026-11-28
@@ -35,7 +35,7 @@ Readers should be able to interrogate a claim on the tab they are reading, then 
 
 Vite builds three HTML entries. The popup uses the active tab ID and captures its URL at launch. The tabs permission lets it identify a local PDF and display the file-access prompt. Reading the PDF requires Chrome's separate file-access setting. The content script handles page capture on the top frame and mounts an isolated iframe. The background worker verifies the overlay mount token and resolves its sender tab. It owns no durable state. PDF parsing and rendering and the Socratic session run in extension documents. The iframe requests the language-model permissions policy and checks Nano availability in its own context. When Chrome restricts Nano, the overlay uses the configured cloud route with the user's consent. The standalone overlay reader requires a tab-bound launch record in extension session storage. This record holds the original source address and can point to an IndexedDB capture when a web page was readable before navigation.
 
-Firebase AI Logic requests default to `gemini-3.5-flash-lite` through the Gemini Developer API. Remote Config normalizes legacy model defaults to that model and preserves other configured models and the `max_local_tokens` routing threshold. The popup reports the configured cloud model. Deep Dive sends numbered passages to the model for synthesis and resolves the numbers in the returned summary against the supplied passages. Extension code, the PDF.js worker, and the existing export assets are bundled locally.
+Firebase AI Logic requests default to `gemini-3.5-flash-lite` through the Gemini Developer API. Remote Config normalizes legacy model defaults and preserves configured models and the `max_local_tokens` routing threshold. In Deep Dive, each returned claim lists numbered evidence from the selected source. The workspace resolves those numbers to captured passages or original PDF pages. Extension code, the PDF.js worker, and the export assets are bundled locally.
 
 ### Build and optional sync
 
@@ -80,6 +80,8 @@ For local unpacked Chrome testing, `npm run build:unpacked` builds `dist/` in de
 On wide screens, place the brand, Deck, References, Deep Dive and optional backup control in a compact left sidebar. On narrow screens, use the same navigation as top tabs. Keep workspace URLs, browser history navigation and capture feedback available in both layouts.
 
 Give Deck and References page headers above their list and detail panes. Put Deck's Anki TSV and Markdown actions in its header and export the currently filtered cards. References keeps the saved source list beside the selected citation and grounded passages, with APA and BibTeX copy actions in the detail pane. Stack each list over its detail on narrow screens.
+
+Deck exports text files with the question, answer, quote, and source. Anki imports the TSV directly, so the extension ships only the assets needed for its supported exports and PDF reader.
 
 Give Deep Dive a toolbar above the reader and insights with the current source title, a source picker when multiple sources are available, and the Explore field. Keep the reader mounted when an inline Grill question takes the place of insights. Keep the selected source title visible while answering and hide source switching and Explore until the reader returns to insights. On narrow screens, preserve the original reader position and answer draft when switching between source and question, and restore focus on return. Use the existing workspace and reader state with no new dependencies or storage changes.
 
@@ -194,11 +196,8 @@ Implementation requested 2026-11-28 after approving the visual and interaction o
 #### 2. Interactive Engine Selector Badge & Fallback Decoupling
 - **Device Capability Detection**: Uses `LanguageModel.availability()` to verify on-device Gemini Nano capability (`available`, `downloadable`, `downloading`, `unavailable`).
 - **Engine Preference Storage**: Stored in `chrome.storage.local` under `grill_engine_mode` (`'auto' | 'nano' | 'cloud'`, defaulting to `'auto'`).
-- **Engine Badge Component (`src/components/EngineBadge.tsx`)**: Mounted in the toolbar popup and workspace header. Shows the active route with an indicator dot. Clicking toggles a compact popover allowing the user to select between:
-  1. `Auto (Hybrid)`: Runs on-device Nano if available and `<= 1200` tokens; falls back to Cloud Gemini automatically.
-  2. `On-Device Nano`: Strictly local execution. Shows hardware incompatibility warning if Nano is unsupported.
-  3. `Cloud Gemini`: Uses Cloud Gemini 3.5 Flash-Lite directly.
-- **Removal of In-Session Checkbox**: The redundant `<label className="consent">Allow Cloud Gemini fallback</label>` checkbox in `src/components/GrillSession.tsx` is completely removed. In-session inference routing derives fallback permissions directly from the stored `grill_engine_mode`.
+- The popup's engine selector shows the saved preference and Chrome's reported Nano availability. Grill reads the preference when generating a question or evaluating an answer.
+- `On-Device Nano` keeps Grill local and shows a compatibility warning when Nano is unavailable. `Auto (Hybrid)` and `Cloud Gemini` currently use the same Grill routing path, which tries Nano within the configured token limit and permits cloud fallback. Deep Dive uses the separate Explore and original PDF consent controls.
 
 #### 3. Dual-Flow Research Studio & Inline "Grill Me on This"
 - **Direct Grill vs. Deep Dive Separation**:
@@ -212,11 +211,6 @@ Implementation requested 2026-11-28 after approving the visual and interaction o
 In the standalone reader and inline workspace session, dock Grill beside the existing reader. Keep the reader mounted and preserve its page when Grill opens. On small screens show one pane at a time, with View source and Back to question preserving the answer draft and restoring focus. Show evidence navigates to the cited passage after a missed answer. During recall, navigate and highlight only on request. Hide Explore while answering. Ordinary web pages retain the compact overlay on the original page.
 
 Grill Me immediately asks one question about the first ranked passage. An explicitly selected passage or insight takes priority. Keep the source excerpt collapsed and offer Choose another passage only when alternatives exist. Browsing passages preserves the current question and draft until the reader chooses a different passage. Keep one return action, move focus to the answer field when a question is ready, preserve Enter for newlines, and submit with Ctrl/Cmd+Enter. Keep the manual override visible. Show committed card saves inline and expire transient action confirmations. Bundle Inter locally and share form spacing across the overlay and Research Studio. Insight questions use the selected concept and a cited passage, including captured text matched to a cited PDF page. When only visual page evidence is available, offer navigation to that page without treating a generated claim as a source quotation.
-
-#### 4. Shared Tailwind Tokens & Popover Styling
-- `src/shared/theme.css` refactors the design tokens with clean CSS variables and reusable Tailwind utilities for `.tally-card`, `.tally-input`, `.btn-primary`, `.btn-secondary`, and `.badge-pill`.
-- `src/popup/main.tsx` renders a clean document card with source status (`ACTIVE PDF`, `LOCAL PDF`, `ACTIVE TAB`), local file permission helper, and dual-mode launch actions.
-- `src/overlay/main.tsx` applies frosted glass styling (`backdrop-blur-xl bg-white/95`) with rounded corners and clean question/answer turns.
 
 ### Proposed local-first backup refinement
 

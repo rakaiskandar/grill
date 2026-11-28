@@ -1,7 +1,7 @@
 # Technical Design: grill - Socratic Paper Interrogation and Active Recall Chrome Extension
 
 *   **Author:** rakaiskandar
-*   **Status:** Approved & Reviewed
+*   **Status:** Archived. See [grill v2](grill-v2.md) for the current implementation specification.
 *   **Date:** 2026-11-20
 
 --------------------------------------------------------------------------------
