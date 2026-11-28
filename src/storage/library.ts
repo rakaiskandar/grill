@@ -1,4 +1,4 @@
-import { chunkParagraphs, hashText, MAX_CHUNKS_PER_DOC, normalizeText } from '../extraction/chunker'
+import { chunkArticleParagraphs, chunkParagraphs, hashText, MAX_CHUNKS_PER_DOC, normalizeText } from '../extraction/chunker'
 import { citationKey, makeCitation } from '../extraction/metadata-parser'
 import type { GroundedCitation, Paper, RawDocument } from '../extraction/types'
 import { rankQuotes, type StudyFocus } from '../session/quote-triager'
@@ -47,11 +47,13 @@ function boundedPassages(rows: GroundedCitation[]) {
 }
 
 export async function ingest(doc: RawDocument) {
-  const chunks = chunkParagraphs(doc.chunks)
+  const localPdf = doc.pdfUrl && doc.metadata.sourceUrl.startsWith('file:')
+  const chunks = localPdf ? chunkArticleParagraphs(doc.chunks) : chunkParagraphs(doc.chunks)
   const documentHash = await hashText(doc.chunks.map(chunk => chunk.text).join('\n'))
   const sourceKey = JSON.stringify([
     sourceAddress(new URL(doc.metadata.sourceUrl).href),
     documentHash,
+    ...(localPdf ? ['article-paragraphs'] : []),
   ])
   const hashes = await Promise.all(chunks.map(chunk => hashText(chunk.text)))
   const tx = (await openGrillDB()).transaction(['documents', 'citations'], 'readwrite')
@@ -68,7 +70,16 @@ export async function ingest(doc: RawDocument) {
         seen.add(textHash)
         return [{ ...makeCitation(metadata, quote, tokens(quote.text)), textHash }]
       })
-  if (!existing) {
+  if (existing && doc.pdfUrl && doc.metadata.sourceUrl.startsWith('file:') &&
+    (existing.title !== metadata.title || JSON.stringify(existing.authors) !== JSON.stringify(metadata.authors)
+      || existing.year !== metadata.year || existing.doi !== metadata.doi)) {
+    await documents.put({ ...existing, ...metadata, pdfBytes: doc.pdfBytes ?? existing.pdfBytes })
+    for (const row of rows) {
+      Object.assign(row, { paperTitle: metadata.title, authors: metadata.authors, doi: metadata.doi,
+        citationKey: citationKey(metadata) })
+      await citations.put(row)
+    }
+  } else if (!existing) {
     await Promise.all([
       documents.put({ ...metadata, chunks, sourceKey, pdfUrl: doc.pdfUrl, pdfBytes: doc.pdfBytes }),
       ...rows.map(row => citations.put(row)),

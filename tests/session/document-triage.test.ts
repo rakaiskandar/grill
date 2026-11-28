@@ -14,6 +14,7 @@ vi.mock('pdfjs-dist', () => ({
         info: { Author: 'A; B', CreationDate: '2023', DOI: '10.1234/abc' },
       }),
       getPage: async (n: number) => ({
+        view: [0, 0, 612, 792],
         cleanup: vi.fn(),
         getTextContent: async () => ({
           items:

@@ -65,3 +65,35 @@ export function chunkParagraphs(blocks: readonly ExtractedQuote[]) {
   if (chunks.length < MAX_CHUNKS_PER_DOC) flush()
   return chunks
 }
+
+// PDF paragraphs already carry page locators. Keep each paragraph intact when it fits.
+export function chunkArticleParagraphs(blocks: readonly ExtractedQuote[]) {
+  const chunks: ExtractedQuote[] = []
+  const seen = new Set<string>()
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' })
+  for (const { text, locator } of blocks) {
+    let start = 0
+    let words = 0
+    function emit(end: number) {
+      const passage = text.slice(start, end).trim()
+      const key = normalizeText(passage)
+      if (passage && !seen.has(key) && chunks.length < MAX_CHUNKS_PER_DOC) {
+        chunks.push({ text: passage, locator })
+        seen.add(key)
+      }
+    }
+    for (const sentence of segmenter.segment(text.replace(/\n/g, ' '))) {
+      const length = sentence.segment.trim().split(/\s+/).length
+      if (words + length > MAX_WORDS) {
+        emit(sentence.index)
+        start = sentence.index
+        words = 0
+      }
+      if (length > MAX_WORDS) start = sentence.index + sentence.segment.length
+      else words += length
+    }
+    emit(text.length)
+    if (chunks.length === MAX_CHUNKS_PER_DOC) break
+  }
+  return chunks
+}

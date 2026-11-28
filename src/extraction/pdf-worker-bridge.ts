@@ -1,7 +1,8 @@
+import { articleExcerpts, articlePage } from './pdf-article'
 import { pdfMetadata } from './metadata-parser'
 import { pdfBodyPage, sortPdfColumns } from './pdf-column-sorter'
 import type { PDFPageProxy } from 'pdfjs-dist'
-import type { RawDocument } from './types'
+import type { BoundingBoxItem, RawDocument } from './types'
 
 export function hasPdfHeader(bytes: Uint8Array) {
   return String.fromCharCode(...bytes.subarray(0, 5)) === '%PDF-'
@@ -40,22 +41,34 @@ export async function extractPdf(
   const task = await openPdf(data)
   try {
     const pdf = await task.promise
-    const { info } = await pdf.getMetadata()
+    const { info, metadata: xmp } = await pdf.getMetadata()
     const filename = URL.canParse(pdfUrl)
       ? (new URL(pdfUrl).pathname.split('/').at(-1) ?? '')
       : pdfUrl
-    const metadata = pdfMetadata(info as Record<string, unknown>, url, filename)
+    const local = url.startsWith('file:')
+    const pages: ReturnType<typeof articlePage>[] = []
+    let firstPage: BoundingBoxItem[] = []
     const chunks: RawDocument['chunks'] = []
     let section: string | undefined
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await pdf.getPage(pageNumber)
-      const body = pdfBodyPage(sortPdfColumns(await pageItems(page)), pageNumber, section)
+      const items = await pageItems(page)
+      if (pageNumber === 1) firstPage = items
+      if (local) {
+        const rows = articlePage(items, page.view[1], page.view[3])
+        pages.push(rows)
+        page.cleanup()
+        if (rows.some(row => /^(?:\d+[.)]?\s+)?(?:references|bibliography|works cited)\s*$/i.test(row.text))) break
+        continue
+      }
+      const body = pdfBodyPage(sortPdfColumns(items), pageNumber, section)
       page.cleanup()
       chunks.push(...body.chunks)
       section = body.section
       if (body.done) break
     }
-    return { metadata, chunks, pdfUrl, pdfBytes }
+    const metadata = pdfMetadata(info as Record<string, unknown>, url, filename, xmp, firstPage)
+    return { metadata, chunks: local ? articleExcerpts(pages, metadata) : chunks, pdfUrl, pdfBytes }
   } finally {
     await task.destroy()
   }

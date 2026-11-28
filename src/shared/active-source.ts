@@ -112,6 +112,7 @@ export async function captureSource(source: TabSource) {
   const doc = pdf ? await extractRemotePdf(source.url, capturePage) : await capturePage()
   if (!doc?.chunks.length) throw new Error('No readable text was available on this tab.')
   if (
+    !source.url.startsWith('file:') &&
     doc.pdfUrl &&
     (!doc.metadata.title || /(?:\.pdf|^\d{4}\.\d+)$/.test(doc.metadata.title)) &&
     source.title

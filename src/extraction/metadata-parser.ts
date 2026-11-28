@@ -1,4 +1,6 @@
 import type { Paper, ExtractedQuote, GroundedCitation } from './types'
+import type { BoundingBoxItem } from './types'
+import { journalName, publicationLabel, rowsOf } from './pdf-column-sorter'
 import { randomId } from '../shared/id'
 
 export function arxivId(url: string) {
@@ -101,17 +103,76 @@ export function htmlMetadata(doc: Document, url: string) {
   return result
 }
 
-export function pdfMetadata(info: Record<string, unknown>, sourceUrl: string, filename: string) {
-  const field = (name: string) => (typeof info[name] === 'string' ? info[name] : '')
-  return paper(
-    sourceUrl,
-    field('Title') || filename,
-    field('Author')
-      .split(/\s*;\s*/)
-      .filter(Boolean),
-    field('DOI') || field('Subject'),
-    field('CreationDate'),
-  )
+const placeholder = /^(?:untitled(?: document)?|unknown|anonymous|user|admin(?:istrator)?|microsoft (?:word|powerpoint).*|.*\.(?:docx?|tex|pdf))$/i
+const affiliation = /\b(?:university|institute|department|laborator(?:y|ies)|college|school|abstract|introduction|proceedings|conference|journal|copyright)\b|@/i
+
+function pdfAuthors(value: string) {
+  // A single comma can also denote an inverted surname, e.g. "Lovelace, Ada".
+  return value.split(/\s*(?:;|\s+and\s+|\s+&\s+)\s*/i).flatMap(part => {
+    const parts = part.split(',').map(name => name.trim()).filter(Boolean)
+    return parts.length > 1 && parts.every(name => name.includes(' ')) ? parts : [part.trim()]
+  }).filter(name => name && !placeholder.test(name))
+}
+
+function printedMetadata(items: BoundingBoxItem[], publication: string) {
+  const lines = rowsOf(items).map(row => ({
+    text: row.map(item => item.str.trim()).join(' '),
+    byline: row.map((item, index) => {
+      const previous = row[index - 1]
+      const gap = previous && item.x - previous.x - previous.width
+      return (gap > item.height * 1.5 ? '; ' : ' ') + item.str.trim()
+    }).join('').trim(),
+    size: Math.max(...row.map(item => item.height)),
+    y: row[0].y,
+  }))
+  const body = lines.findIndex(line => /^(?:1[.)]?\s+)?(?:abstract|introduction)\b/i.test(line.text))
+  const header = lines.slice(0, body < 0 ? 12 : Math.min(body, 18))
+  const sizes = lines.map(line => line.size).sort((a, b) => a - b)
+  const normal = sizes[Math.floor(sizes.length / 2)]
+  let best = { title: '', authors: [] as string[], score: -Infinity }
+  for (let start = 0; start < header.length; start++) {
+    const first = header[start]
+    if (first.size < normal || !/\p{L}/u.test(first.text) || publicationLabel.test(first.text)
+      || first.text.toLowerCase() === publication || journalName.test(first.text) || first.byline.includes('@')) continue
+    let end = start + 1
+    while (end < header.length && Math.abs(header[end].size - first.size) <= first.size * 0.08
+      && header[end - 1].y - header[end].y <= first.size * 1.7
+      && !publicationLabel.test(header[end].text) && !journalName.test(header[end].text)) end++
+    const authors: string[] = []
+    for (const line of header.slice(end)) {
+      if (line.size >= first.size || affiliation.test(line.text) || publicationLabel.test(line.text)) break
+      const names = pdfAuthors(line.byline.replace(/^by\s+/i, '').replace(/[\d*†‡¹²³⁴⁵⁶⁷⁸⁹]+/gu, ''))
+      if (!names.length || !names.every(name => /^[\p{Lu}][\p{L}.'’-]*(?:\s+(?:(?:de|del|van|von|da|di)\s+)?[\p{Lu}][\p{L}.'’-]*){1,4}$/u.test(name))) break
+      authors.push(...names)
+    }
+    if (authors.length || first.size >= normal * 1.18) {
+      const score = authors.length ? 100 + end : first.size / Math.max(normal, 1)
+      if (score > best.score) best = { title: header.slice(start,end).map(line => line.text).join(' '), authors, score }
+    }
+    start = end - 1
+  }
+  return best
+}
+
+export function pdfMetadata(
+  info: Record<string, unknown>, sourceUrl: string, filename: string,
+  xmp?: { get(key: string): unknown } | null, firstPage: BoundingBoxItem[] = [],
+) {
+  const field = (name: string) => typeof info[name] === 'string' ? info[name].trim() : ''
+  const publication = names(xmp?.get('prism:publicationname'))[0]?.toLowerCase() ?? ''
+  const printed = sourceUrl.startsWith('file:') ? printedMetadata(firstPage, publication) : undefined
+  const embeddedTitle = [...names(xmp?.get('dc:title')), field('Title')]
+    .find(value => value && value.toLowerCase() !== publication && !placeholder.test(value) && !(printed && (journalName.test(value) || publicationLabel.test(value))))
+  const creators = names(xmp?.get('dc:creator')).flatMap(pdfAuthors)
+  const embeddedAuthors = creators.length ? creators : pdfAuthors(field('Author'))
+  let fallback = filename
+  try { fallback = decodeURIComponent(filename) } catch { /* Literal percent in filename. */ }
+  const printedAuthors = printed?.authors ?? []
+  const hasByline = printedAuthors.length > 0
+  const title = (hasByline && printed?.title) || embeddedTitle || printed?.title || fallback
+  const authors = hasByline && !printedAuthors.every(name => embeddedAuthors.includes(name))
+    ? printedAuthors : embeddedAuthors
+  return paper(sourceUrl, title, [...new Set(authors)], field('DOI') || field('Subject'), field('CreationDate'))
 }
 
 export function citationKey(doc: Paper) {

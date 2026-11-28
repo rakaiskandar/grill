@@ -124,7 +124,7 @@ it('ranks topic evidence over partial matches and ignores title-only matches', a
   expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', paper.id)
 })
 
-it('reuses a committed document and citation when a tab reopens or switches fragments', async () => {
+function captureStore() {
   const documents = new Map<string, StoredDocument>()
   const citations = new Map<string, GroundedCitation>()
   const documentWrites = vi.fn(async (row: StoredDocument) => documents.set(row.sourceKey!, row))
@@ -147,6 +147,11 @@ it('reuses a committed document and citation when a tab reopens or switches frag
       done: Promise.resolve(),
     }),
   })
+  return { documents, citations, documentWrites, citationWrites }
+}
+
+it('reuses a committed document and citation when a tab reopens or switches fragments', async () => {
+  const { documentWrites, citationWrites } = captureStore()
   const page = {
     metadata: { id: 'first', title: 'Paper', authors: [], sourceUrl: 'https://paper.test/#one' },
     chunks: [
@@ -170,6 +175,28 @@ it('reuses a committed document and citation when a tab reopens or switches frag
       locator: { page: 1 },
     }),
   )
+})
+
+it('repairs local PDF attribution on recapture while keeping the linked citation and passage', async () => {
+  const { citations, documents } = captureStore()
+  const pdfUrl = 'file:///old.pdf'
+  const doc = {
+    metadata: { id: 'original', sourceUrl: pdfUrl, title: 'old.pdf', authors: [] },
+    pdfUrl,
+    chunks: [{ text: 'The method reduces latency.', locator: { page: 2 } }],
+  }
+  await ingest(doc)
+  const [original] = citations.keys()
+  const result = await ingest({
+    ...doc,
+    metadata: { ...doc.metadata, id: 'new', title: 'Latency', authors: ['Ada Lovelace'] },
+  })
+  expect(result.documentId).toBe('original')
+  expect([...documents.values()][0].title).toBe('Latency')
+  expect([...citations.keys()]).toEqual([original])
+  expect(citations.get(original)).toMatchObject({
+    paperTitle: 'Latency', authors: ['Ada Lovelace'], citationKey: 'LovelaceND', ...doc.chunks[0],
+  })
 })
 
 it('caps and deduplicates legacy References passages and prefers the bounded capture for a repeated source', async () => {

@@ -13,7 +13,7 @@ function splitRow(row: Row, cut: number, minimumGap: number) {
   return { first, second, spanning }
 }
 
-function rowsOf(items: BoundingBoxItem[]) {
+export function rowsOf(items: BoundingBoxItem[]) {
   const rows: Row[] = []
   for (const item of items.filter(item => item.str.trim()).sort((a, b) => b.y - a.y)) {
     const row = rows.at(-1)
@@ -91,14 +91,20 @@ export function sortPdfColumns(items: BoundingBoxItem[]) {
     .join('\n')
 }
 
+// Standalone publishing labels; ordinary body prose can mention journals and copyright.
+export const publicationLabel = /^(?:©|copyright\b|all rights reserved\b|published by\b|contents lists available\b|journal homepage\b|(?:electronic |print |online )?(?:[ep]-?)?issn\b|(?:doi\s*:|https?:\/\/(?:dx\.)?doi\.org\/)|(?:received|accepted|revised|available online)\s*[:\d]|(?:original|research|review) article$|article (?:info(?:rmation)?|history)\b|open access$|vol(?:ume)?\.?\s+\d|this (?:is an open access article|article is distributed)\b|creative commons\b)/i
+export const journalName = /^(?:(?:the|international|american|european|british|asian|open|scientific)\s+)*(?:journal\s+(?:of|for)\b|transactions on\b|proceedings of\b)|^[\p{L} &-]{2,65}\s+journal(?:\s*\d|\s*$)/iu
+
 const bodyHeading = /^(?:\d+(?:\.\d+)*[.)]?\s+)?(abstract|introduction)\b/i
 const endHeading =
-  /^(?:\d+(?:\.\d+)*[.)]?\s+)?(?:references|bibliography|works cited|acknowledg(?:e)?ments?|appendix)\b/i
+  /^(?:\d+(?:\.\d+)*[.)]?\s+)?(?:references|bibliography|works cited|acknowledg(?:e)?ments?|appendix)\s*[:.]?\s*$/i
 
-export function pdfBodyPage(text: string, page: number, previousSection?: string) {
+const articleSection = /^(?:\d+(?:\.\d+)*[.)]?\s+)?(background|methods|materials and methods|methodology|results(?: and discussion)?|discussion|conclusions?)\s*$/i
+
+export function pdfBodyPage(text: string, page: number, previousSection?: string, article = false) {
   let lines = text.split('\n')
   if (page === 1) {
-    const start = lines.findIndex(line => bodyHeading.test(line.trim()))
+    const start = lines.findIndex(line => bodyHeading.test(line.trim()) || (article && articleSection.test(line.trim())))
     if (start >= 0) lines = lines.slice(start)
   }
   const end = lines.findIndex(line => endHeading.test(line.trim()))
@@ -111,7 +117,7 @@ export function pdfBodyPage(text: string, page: number, previousSection?: string
     paragraph = []
   }
   for (const line of lines) {
-    const match = line.trim().match(bodyHeading)
+    const match = line.trim().match(bodyHeading) ?? (article ? line.trim().match(articleSection) : null)
     if (match) {
       flush()
       section = match[1][0].toUpperCase() + match[1].slice(1).toLowerCase()
