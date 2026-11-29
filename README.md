@@ -109,6 +109,21 @@ npm run build:unpacked
 3. *(Optional for local `file:///*.pdf` tabs)* Open `grill` **Details** and enable **Allow access to file URLs**.
 4. For local Gemini Nano, follow the device requirements and setup above, then select **On-Device Nano** in Grill. Select **Auto (Hybrid)** to permit cloud fallback.
 
+### 4. Configure Google sign-in once for all judges
+
+The public `key` in [manifest.json](manifest.json) keeps unpacked builds on the same extension ID across machines and folder paths. Keep this key unchanged when sharing or rebuilding Grill. [Chrome manifest key documentation](https://developer.chrome.com/docs/extensions/reference/manifest/key)
+
+- Extension ID: `kfljphlhdhkgkeobkpjbmhedkdaoojlm`
+- OAuth redirect: `https://kfljphlhdhkgkeobkpjbmhedkdaoojlm.chromiumapp.org/`
+
+In Google Cloud Console, open **Google Auth Platform > Clients** and select the **Web application** client matching `VITE_GOOGLE_OAUTH_CLIENT_ID`. Add the exact OAuth redirect above to **Authorized redirect URIs**, including its trailing slash, and save. The callback must match exactly. [Google redirect requirements](https://developers.google.com/identity/protocols/oauth2/javascript-implicit-flow)
+
+Build with `npm run build:unpacked` and share the resulting `dist/` folder with judges. They load that folder through `chrome://extensions`; they do not need their own OAuth client or environment file. Confirm the displayed extension ID matches the value above. Rebuild before distributing if environment configuration changes, since Vite embeds it at build time.
+
+Configure the OAuth audience to permit the judging accounts. Keep App Check configured for the distributed build as described in [.env.example](.env.example); a stable extension ID does not grant App Check access. Only distribute a development debug token for the intended demonstration.
+
+If you previously loaded Grill without the shared key, the new ID has separate local storage and sign-in state. Export any needed cards from the old installation before removing it. The public key is safe to distribute; no private signing key is included. A later Chrome Web Store release must reconcile the store's public key before changing this identity.
+
 ## Scripts
 
 ```bash

@@ -2,7 +2,7 @@
 
 - **Author** rakaiskandar
 - **Date** 2026-11-24
-- **Updated** 2026-11-29
+- **Updated** 2026-11-30
 - **Status** Implementation specification
 - **Deep Dive explanation scope** Approved; implementation requested 2026-11-25
 - **Tally Blue UI & Research Studio scope** Approved; implementation requested 2026-11-28
@@ -72,6 +72,10 @@ References offers a Delete reference action with an in-workspace confirmation pa
 References, Grill and the source reader render a readable version of each passage. Formatting joins wrapped prose and normalizes spacing and common PDF ligatures. Fenced code, math blocks, lists and tables keep their structure. Stored citation text supplies exact copies and PDF highlight matching. Model prompts use the readable text with standalone navigation labels, DOI boilerplate and recognizable inline reference markers removed.
 
 Grill reports question-generation errors and keeps the selected passage available for retry. A reader can enable cloud fallback before retrying. The manual understanding override stays available even if question generation fails.
+
+Answer evaluation grades understanding of the question's core concept, using the excerpt as evidence rather than an exact-match answer sheet. Accept concise answers, paraphrases, everyday wording, minor spelling or grammar errors, and equivalent terminology across languages. Do not require unrelated excerpt details, verbatim phrasing, examples, citations, or numbers unless essential to the question. A short answer that communicates the requested mechanism or relationship is `mastered`; verbosity alone never improves a verdict. Use all turns together and accept corrections rather than repeatedly asking for already demonstrated knowledge. Vague but plausible answers receive `partial_probing` with one focused question of at most 25 words about the essential gap. Explicit lack of knowledge, a material contradiction, or an unresolved essential gap after two probes receives `missed` with a grounded explanation. Keep strict structured verdicts, the two-probe ceiling, manual override, and transactional card saving.
+
+The evaluation payload includes `probes_remaining`, computed from the supplied question/answer turns, so both cloud and local models see the available budget. This prompt correction adds no inference request, storage, dependency, or state-machine change. Manual model checks use an excerpt stating that compression improves transfer speed by reducing transmitted bytes and the question "Why does compression improve transfer speed?": "less data to send" should pass; a long unrelated answer should not; "it helps" should receive a focused probe while probes remain; "it sends more data" should miss; a later "I mean fewer bytes" should resolve the earlier contradiction. Mocked unit tests verify prompt data and budget handling, not live model grading quality.
 
 Cloud requests have a 20-second timeout for Grill and a 30-second timeout for Deep Dive. If Flash-Lite returns a server error, the client can try Gemini 3.8 Flash once with a 10-second timeout. A timeout offers a manual retry. Requests continue to require App Check.
 
@@ -165,6 +169,14 @@ Text references resolve to unchanged stored citations; PDF page references resol
 - `docs/designs/grill-v2.md`, `docs/designs/SITEMAP.md`: record the implementation behavior and scope.
 
 Run build, tests and lint. Live Firebase inference and real PDF canvas rendering also require manual verification in unpacked Chrome; mocked tests do not establish model accuracy or visual interpretation quality.
+
+### Stable identity for unpacked judging builds
+
+Keep a shared RSA public key in the root manifest's `key` field so unpacked builds use one extension ID across paths and machines. Preserve that key in both production and development build output. This is an installation configuration correction; keep the existing OAuth flow and Firebase configuration. Publish the derived extension ID and exact `https://<id>.chromiumapp.org/` callback in the setup guide and register that callback on the Web OAuth client selected by `VITE_GOOGLE_OAUTH_CLIENT_ID`.
+
+Only the public key belongs in the repository and distributable. Do not persist or distribute a private signing key. A first switch from a path-derived ID creates a different extension origin and does not migrate the former installation's IndexedDB, settings, or sign-in session. Keep the old installation available for export. Judges receive the configured unpacked build and do not need a per-machine redirect registration. OAuth audience access and App Check configuration remain separate setup requirements. A later Chrome Web Store release must reconcile its store-assigned public key before changing this identity.
+
+Verify build, tests, and lint, then derive the ID from the public-key hash in both root and built manifests and confirm they match. Live Google sign-in requires registering the callback in the owner's Google Cloud project.
 
 ### Card storage and compatibility
 

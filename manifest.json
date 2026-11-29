@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtXFDQjilu0cnmDOVr9CXCY5pM1oVLU+NOxz8CqlUQGv/m8R5cGj/qfqDmem0whRmgX/+oAO8Zw7/WxVpJxDHSgprgAxWxfTQsCuPJn5Ll2M462aHRQY6bbLZmcN6RKaeCCk0jjBCuZ5OVj5vxamwMCUz6NCWNKO3Y9+COhSOZwXDIql5T8QTJPh/KJ1dwBgm9M7VSMfbyCOlbQ167oO5b1pCr+PHxT9ibtNTq6nkRxMz8acs23BjT2oFlnu3AEQzMYnpL8cIw8w9U+L3m0AuXzGt+zWP/jrXrfutywzQh9ahjdw3KygU3DJ+ooJ6cd7JcNiyGA8WZU5uJYP1zucdKwIDAQAB",
   "name": "Grill",
   "short_name": "grill",
   "version": "0.2.0",

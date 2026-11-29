@@ -2,6 +2,7 @@
 
 | Link | Date | Author | Components | Description | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| [Stable identity for unpacked judging builds](grill-v2.md#stable-identity-for-unpacked-judging-builds) | 2026-11-29 | Grill contributors | Manifest, Google OAuth, Build Setup | Shared public key, consistent extension ID, one OAuth callback, and migration guidance for unpacked judging builds. | Implementation requested |
 | [Structured HTML source reader](grill-v2.md#structured-html-source-reader) | 2026-11-29 | Grill contributors | HTML Capture, Workspace Reader, IndexedDB | Preserve reading order, section navigation, code, lists, tables, and citation jumps for HTML sources. | Approved Specification |
 | [Online news compatibility](grill-v2.md#online-news-compatibility) | 2026-11-29 | Grill contributors | HTML Capture, Workspace Reader | Use the structured reader for accessible news articles and handle previews, gates, and news indexes. | Approved Specification |
 | [Firebase SDK on-device inference](grill-v2.md#firebase-sdk-on-device-inference) | 2026-11-29 | Grill contributors | Nano, Firebase AI Logic, App Check | Route local Grill generation through the Firebase AI Logic SDK while preserving the app's local budget and cloud permission checks. | Approved Specification |

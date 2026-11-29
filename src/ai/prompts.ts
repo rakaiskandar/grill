@@ -62,8 +62,19 @@ export function evaluationPrompt(
 ) {
   return request(
     'evaluation',
-    'Evaluate the latest answer against the quote and earlier turns. Accept equivalent terminology. Use mastered for an accurate explanation, partial_probing for partial understanding (one question of at most 25 words), missed for ignorance or contradiction. After two follow-ups resolve as mastered or missed. For missed, explain using the excerpt.',
-    { quote: reducePassageContext(quote), turns },
+    'Evaluate understanding of the original question using the latest answer and earlier turns, grounded in the quote. ' +
+      'Judge meaning, not wording or length. Accept brief answers, paraphrases, everyday language, minor spelling or grammar errors, and equivalent terminology across languages. ' +
+      'Use mastered when the requested core concept or relationship is correct, even in a few words. Do not require a full excerpt summary, exact wording, or extra details, examples, citations, or numbers unless essential to the question. ' +
+      'For example, if compression speeds transfer by reducing bytes, "less data to send" is sufficient; "it helps" is too vague. ' +
+      'Combine all turns, accept corrections, and do not re-test knowledge already demonstrated. Do not infer understanding from vague agreement, keywords alone, or verbosity. ' +
+      'If an essential point is unclear or missing and probes_remaining > 0, use partial_probing with one focused question of at most 25 words about that gap. ' +
+      'Use missed for explicit lack of knowledge or a material contradiction. When probes_remaining is 0, resolve as mastered or missed based on demonstrated understanding. ' +
+      'Keep reasoning brief and name the demonstrated concept or essential gap. For missed, provide a grounded_explanation answering the original question using only the excerpt.',
+    {
+      quote: reducePassageContext(quote),
+      turns,
+      probes_remaining: Math.max(0, 2 - Math.max(0, turns.length - 1)),
+    },
     SocraticEvaluationResponse,
   )
 }
