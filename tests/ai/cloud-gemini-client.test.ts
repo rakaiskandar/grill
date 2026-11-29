@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { AIError, AIErrorCode } from 'firebase/ai'
+import { AIError, AIErrorCode, InferenceMode } from 'firebase/ai'
 import { cloudGeminiClient } from '../../src/ai/cloud-gemini-client'
 import { questionPrompt } from '../../src/ai/prompts'
 import { deepDivePrompt, documentEvidence } from '../../src/ai/deep-dive'
@@ -39,7 +39,7 @@ it('transmits the complete PDF as document input with validated page references'
     },
   })
   await cloudGeminiClient.generate(req, 'gemini-3.5-flash-lite')
-  const wireSchema = JSON.stringify(sdk.model.mock.calls[0][1].generationConfig.responseJsonSchema)
+  const wireSchema = JSON.stringify(sdk.model.mock.calls[0][1].inCloudParams.generationConfig.responseJsonSchema)
   for (const bound of [
     'maxItems',
     'minItems',
@@ -142,10 +142,13 @@ it('requires connectivity and App Check before sending a structured Firebase AI 
     question: 'What changes?',
   })
   expect(sdk.model).toHaveBeenCalledWith(undefined, {
-    model: 'gemini-3.5-flash-lite',
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseJsonSchema: expect.objectContaining({ required: ['question'] }),
+    mode: InferenceMode.ONLY_IN_CLOUD,
+    inCloudParams: {
+      model: 'gemini-3.5-flash-lite',
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseJsonSchema: expect.objectContaining({ required: ['question'] }),
+      },
     },
   })
   online.mockRestore()
@@ -162,7 +165,7 @@ it('tries Flash-Lite first and uses a shorter backup attempt for a server error'
   await expect(cloudGeminiClient.generate(req, 'gemini-3.5-flash-lite')).resolves.toEqual({
     question: 'How does compression improve throughput?',
   })
-  expect(sdk.model.mock.calls.map(([, options]) => options.model)).toEqual([
+  expect(sdk.model.mock.calls.map(([, options]) => options.inCloudParams.model)).toEqual([
     'gemini-3.5-flash-lite',
     'gemini-3.8-flash',
   ])

@@ -1,14 +1,15 @@
+import type { LanguageModelExpected } from 'firebase/ai'
+import { firebaseApp } from '../firebase/config'
 import { jsonConstraint } from './prompts'
 import type { ModelRequest } from './types'
 
 interface Session {
   destroy(): void
-  clone(): Promise<Session>
-  prompt(text: string, options: { responseConstraint: object }): Promise<string>
   countPromptTokens?(text: string): Promise<number>
   measureInputUsage?(text: string): Promise<number>
 }
-const languageOptions = { expectedOutputs: [{ type: 'text', languages: ['en'] }] }
+const englishText: LanguageModelExpected[] = [{ type: 'text', languages: ['en'] }]
+const languageOptions = { expectedInputs: englishText, expectedOutputs: englishText }
 interface Factory {
   availability(options: typeof languageOptions): Promise<string>
   create(
@@ -18,11 +19,7 @@ interface Factory {
 }
 
 export function languageModel() {
-  const host = globalThis as typeof globalThis & {
-    LanguageModel?: Factory
-    ai?: { languageModel?: Factory }
-  }
-  return host.LanguageModel ?? host.ai?.languageModel
+  return (window as Window & { LanguageModel?: Factory }).LanguageModel
 }
 
 export function nanoAvailability(factory = languageModel()) {
@@ -32,15 +29,15 @@ export function nanoAvailability(factory = languageModel()) {
 let pending: Promise<Session> | undefined
 let active: Session | undefined
 let generation = 0
-const clones = new Set<Session>()
+const requests = new Set<AbortController>()
 
 export function destroyNanoSession() {
   generation++
   pending = undefined
   active?.destroy()
   active = undefined
-  for (const session of clones) session.destroy()
-  clones.clear()
+  for (const controller of requests) controller.abort(new Error('The local session was closed.'))
+  requests.clear()
 }
 
 export async function prepareNano() {
@@ -92,20 +89,31 @@ export async function countPromptTokens(text: string) {
 
 export const nanoClient = {
   async generate<T>(request: ModelRequest<T>): Promise<T> {
-    const base = await prepareNano()
-    const session = await base.clone()
-    if (base !== active) {
-      session.destroy()
-      throw new Error('The local session was closed.')
-    }
-    clones.add(session)
+    const version = generation
+    const { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, InferenceSource } =
+      await import('firebase/ai')
+    if (version !== generation) throw new Error('The local session was closed.')
+    // The SDK can dispatch to cloud if its browser adapter is absent.
+    if (!languageModel()) throw new Error('Local model unavailable in this Chrome context.')
+    const ai = getAI(firebaseApp(), { backend: new GoogleAIBackend() })
+    const controller = new AbortController()
+    const model = getGenerativeModel(ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: {
+        createOptions: { ...languageOptions, signal: controller.signal },
+        promptOptions: { responseConstraint: jsonConstraint(request.responseSchema) },
+      },
+    })
+    requests.add(controller)
     try {
-      const raw = await session.prompt(request.text, {
-        responseConstraint: jsonConstraint(request.responseSchema),
-      })
-      return request.responseSchema.parse(JSON.parse(raw))
+      const { response } = await model.generateContent(request.text)
+      controller.signal.throwIfAborted()
+      if (response.inferenceSource !== InferenceSource.ON_DEVICE)
+        throw new Error('Firebase AI Logic did not report an on-device response.')
+      return request.responseSchema.parse(JSON.parse(response.text()))
     } finally {
-      if (clones.delete(session)) session.destroy()
+      requests.delete(controller)
+      controller.abort()
     }
   },
 }

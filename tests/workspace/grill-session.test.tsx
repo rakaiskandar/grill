@@ -18,13 +18,15 @@ it('retries the selected question with cloud consent and displays provider error
   cloud
     .mockRejectedValueOnce(new Error('Cloud provider returned 503'))
     .mockResolvedValueOnce({ question: 'How does compression improve throughput?' })
-  vi.stubGlobal('LanguageModel', { availability: async () => 'unavailable' })
+  const availability = vi.fn().mockResolvedValue('unavailable')
+  vi.stubGlobal('LanguageModel', { availability })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const storageState: Record<string, string> = { grill_engine_mode: 'nano' }
+  const readSetting = vi.fn(async (key: string) => ({ [key]: storageState[key] }))
   vi.stubGlobal('chrome', {
     storage: {
       local: {
-        get: vi.fn(async (key: string) => ({ [key]: storageState[key] })),
+        get: readSetting,
         set: vi.fn(async (items: Record<string, string>) => {
           Object.assign(storageState, items)
         }),
@@ -62,6 +64,11 @@ it('retries the selected question with cloud consent and displays provider error
       'Compression reduces network load [12].',
     )
 
+    readSetting.mockRejectedValueOnce(new Error('Storage unavailable'))
+    await act(async () => button('Retry question').click())
+    expect(error()).toContain('Gemini Nano is unavailable')
+    expect(cloud).not.toHaveBeenCalled()
+
     await act(async () => {
       storageState.grill_engine_mode = 'auto'
     })
@@ -74,13 +81,14 @@ it('retries the selected question with cloud consent and displays provider error
     expect(cloud.mock.calls[0][0].text).not.toContain('[12]')
     expect(cloud.mock.calls[0][1]).toBe('gemini-3.5-flash-lite')
 
-    await act(async () => {
-      button('Retry question').click()
-    })
+    storageState.grill_engine_mode = 'cloud'
+    availability.mockClear().mockResolvedValue('available')
+    await act(async () => button('Retry question').click())
     expect(container.querySelector('form')?.textContent).toContain(
       'How does compression improve throughput?',
     )
-    expect(container.querySelector('.sheet .meta')?.textContent).toBe('Cloud Gemini')
+    expect(availability).not.toHaveBeenCalled()
+    expect(cloud).toHaveBeenCalledTimes(2)
     expect(error()).toBeUndefined()
     expect(document.activeElement).toBe(container.querySelector('textarea'))
     expect(chooser.open).toBe(false)
@@ -91,6 +99,14 @@ it('retries the selected question with cloud consent and displays provider error
     })
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     expect(field.dispatchEvent(enter)).toBe(true)
+    storageState.grill_engine_mode = 'nano'
+    availability.mockResolvedValue('unavailable')
+    await act(async () => button('Submit answer').click())
+    expect(error()).toContain('Gemini Nano is unavailable')
+    expect(cloud).toHaveBeenCalledTimes(2)
+    expect(field.value).toBe('Less data to send.')
+
+    storageState.grill_engine_mode = 'cloud'
     cloud.mockResolvedValueOnce({ verdict: 'partial_probing', reasoning: 'Explain the mechanism.', probe_question: 'Why does size matter?' })
     await act(async () => {
       field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))
@@ -139,6 +155,7 @@ it('shows temporary toasts after card writes and keeps removal available after t
       grounded_explanation: 'Batching shares setup costs.',
     })
   vi.stubGlobal('LanguageModel', { availability: async () => 'unavailable' })
+  vi.stubGlobal('chrome', { storage: { local: { get: vi.fn().mockResolvedValue({}) } } })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.useFakeTimers()
   const container = document.createElement('div')

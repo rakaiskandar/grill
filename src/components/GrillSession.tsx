@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SocraticSession } from '../session/socratic-fsm'
 import type { SessionState } from '../session/types'
 import { questionPrompt } from '../ai/prompts'
-import { infer } from '../ai/hybrid-router'
+import { infer, type EngineMode } from '../ai/hybrid-router'
 import { formatPassage } from '../extraction/passage-text'
 import { QuoteTriageList } from './QuoteTriageList'
 import { locator, type RankedCitation } from '../storage/library'
@@ -34,8 +34,6 @@ export function GrillSession({
   const [status, announce] = useTransientStatus()
   const [answer, setAnswer] = useState('')
   const [loading, setLoading] = useState(false)
-  const [route, setRoute] = useState('')
-  const cloud = useRef(false)
   const session = useRef<SocraticSession | undefined>(undefined)
   const input = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLDetailsElement>(null)
@@ -50,18 +48,13 @@ export function GrillSession({
   useEffect(() => {
     if (active && (state?.phase === 'questioning' || state?.phase === 'probing')) input.current?.focus()
   }, [active, state?.phase, state?.question])
-  useEffect(() => {
-    if (!active) return
-    const routed = (event: Event) => setRoute((event as CustomEvent<string>).detail)
-    window.addEventListener('grill-inference-route', routed)
-    return () => window.removeEventListener('grill-inference-route', routed)
-  }, [active])
-  async function resolveCloudPermission(): Promise<boolean> {
+  async function readEngineMode(): Promise<EngineMode> {
     try {
-      const res = await chrome.storage.local.get('grill_engine_mode')
-      return (res.grill_engine_mode ?? 'auto') !== 'nano'
+      const { grill_engine_mode: mode } = await chrome.storage.local.get('grill_engine_mode')
+      if (mode === undefined) return 'auto'
+      return mode === 'auto' || mode === 'cloud' ? mode : 'nano'
     } catch {
-      return true
+      return 'nano'
     }
   }
 
@@ -75,23 +68,25 @@ export function GrillSession({
     announce('')
     setError('')
     setAnswer('')
-    setRoute('')
     setLoading(true)
-    const allowCloud = await resolveCloudPermission()
+    const mode = await readEngineMode()
     if (id !== generation.current) return
-    cloud.current = allowCloud
     try {
-      const { question } = await infer(questionPrompt(citation.text, citation.focus, concept), allowCloud)
+      const { question } = await infer(questionPrompt(citation.text, citation.focus, concept), mode)
       if (id !== generation.current) return
       session.current = new SocraticSession(citation, question, next => {
         setState(next)
         if (next.phase === 'cardGenerated') announce('Saved to deck.')
-      }, req => infer(req, cloud.current))
+      }, async req => {
+        const currentMode = await readEngineMode()
+        if (id !== generation.current) throw new Error('The Grill session was closed.')
+        return infer(req, currentMode)
+      })
       setState(session.current.state)
     } catch (e) {
       if (id === generation.current) {
         const message = e instanceof Error ? e.message : String(e)
-        setError(message + (allowCloud ? '' : ' You can switch to Auto or Cloud in the engine selector in the toolbar popup.'))
+        setError(message + (mode === 'nano' ? ' You can switch to Auto or Cloud in the engine selector in the toolbar popup.' : ''))
       }
     } finally {
       if (id === generation.current) setLoading(false)
@@ -226,7 +221,6 @@ export function GrillSession({
             <details className="session-source" key={quote.id}>
               <summary className="cursor-pointer text-grill-accent">View source excerpt</summary>
               <blockquote>{formatPassage(quote.text)}</blockquote>
-              {route && <p className="meta">{route}</p>}
             </details>
           )}
           {!targetCitation && claims.length > 1 && (

@@ -7,6 +7,26 @@ import {
 } from '../../src/ai/nano-client'
 import { questionPrompt } from '../../src/ai/prompts'
 
+// Vitest normally resolves Firebase's Node build, which has no Chrome adapter.
+vi.mock('firebase/ai', async () => {
+  const { createRequire } = await import('node:module')
+  const { dirname, resolve } = await import('node:path')
+  const { pathToFileURL } = await import('node:url')
+  const require = createRequire(resolve('package.json'))
+  const metadata = require.resolve('@firebase/ai/package.json')
+  const browserSdk = resolve(dirname(metadata), require(metadata).module)
+  return import(/* @vite-ignore */ pathToFileURL(browserSdk).href)
+})
+vi.mock('../../src/firebase/config', async () => {
+  const { initializeApp } = await import('firebase/app')
+  const app = initializeApp({
+    apiKey: 'test-key',
+    projectId: 'demo-grill',
+    appId: '1:123:web:test',
+  }, 'nano-sdk-test')
+  return { firebaseApp: () => app }
+})
+
 afterEach(() => {
   destroyNanoSession()
   vi.unstubAllGlobals()
@@ -30,10 +50,12 @@ it('releases an in-flight prompt exactly once when the panel closes', async () =
     ),
     destroy: vi.fn(() => fail()),
   }
-  const base = { destroy: vi.fn(), clone: async () => working }
   vi.stubGlobal('LanguageModel', {
     availability: async () => 'available',
-    create: async () => base,
+    create: async ({ signal }: { signal: AbortSignal }) => {
+      signal.addEventListener('abort', working.destroy, { once: true })
+      return working
+    },
   })
   const result = nanoClient.generate(questionPrompt('Excerpt'))
   await vi.waitFor(() => expect(working.prompt).toHaveBeenCalledOnce())
@@ -41,7 +63,7 @@ it('releases an in-flight prompt exactly once when the panel closes', async () =
   await expect(result).rejects.toThrow('closed')
   expect(working.destroy).toHaveBeenCalledOnce()
 })
-it('supports legacy factory discovery, heuristic estimates and newer measurement methods', async () => {
+it('uses heuristic estimates and modern Chrome measurement when available', async () => {
   expect(await countPromptTokens('12345')).toBe(2)
   await expect(prepareNano()).rejects.toThrow('unavailable')
   const session = { destroy: vi.fn(), measureInputUsage: vi.fn().mockResolvedValue(3) }
@@ -50,7 +72,7 @@ it('supports legacy factory discovery, heuristic estimates and newer measurement
     create: async () => session,
     countPromptTokens: async () => 4,
   }
-  vi.stubGlobal('ai', { languageModel: factory })
+  vi.stubGlobal('LanguageModel', factory)
   expect(await countPromptTokens('12345')).toBe(4)
   await prepareNano()
   expect(await countPromptTokens('12345')).toBe(3)
@@ -77,9 +99,44 @@ it('recovers after creation fails and releases an invalid JSON response context'
   const create = vi
     .fn()
     .mockRejectedValueOnce(Error('busy'))
-    .mockResolvedValue({ clone: async () => session, destroy: vi.fn() })
+    .mockImplementation(async ({ signal }: { signal: AbortSignal }) => {
+      signal.addEventListener('abort', session.destroy, { once: true })
+      return session
+    })
   vi.stubGlobal('LanguageModel', { availability: async () => 'available', create })
   await expect(prepareNano()).rejects.toThrow('busy')
   await expect(nanoClient.generate(questionPrompt('x'))).rejects.toThrow()
   expect(session.destroy).toHaveBeenCalledOnce()
+})
+
+it('runs structured generation through the browser SDK without a network request', async () => {
+  const request = questionPrompt('Excerpt')
+  const fetch = vi.fn().mockRejectedValue(Error('Network disabled'))
+  const prompt = vi.fn().mockResolvedValue('{"question":"Why?"}')
+  const destroy = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('LanguageModel', {
+    availability: async () => 'available',
+    create: async ({ signal }: { signal: AbortSignal }) => {
+      signal.addEventListener('abort', destroy, { once: true })
+      return { prompt, destroy }
+    },
+  })
+  await expect(nanoClient.generate(request)).resolves.toEqual({ question: 'Why?' })
+  expect(prompt).toHaveBeenCalledExactlyOnceWith(
+    [{ role: 'user', content: [{ type: 'text', value: request.text }] }],
+    { responseConstraint: expect.objectContaining({ required: ['question'] }) },
+  )
+  expect(fetch).not.toHaveBeenCalled()
+  expect(destroy).toHaveBeenCalledOnce()
+})
+
+it('blocks SDK dispatch when only the legacy Chrome factory is present', async () => {
+  const create = vi.fn()
+  const fetch = vi.fn().mockRejectedValue(Error('Network disabled'))
+  vi.stubGlobal('ai', { languageModel: { availability: async () => 'available', create } })
+  vi.stubGlobal('fetch', fetch)
+  await expect(nanoClient.generate(questionPrompt('Excerpt'))).rejects.toThrow('unavailable')
+  expect(create).not.toHaveBeenCalled()
+  expect(fetch).not.toHaveBeenCalled()
 })

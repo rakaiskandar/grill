@@ -4,6 +4,7 @@ import {
   getAI,
   getGenerativeModel,
   GoogleAIBackend,
+  InferenceMode,
   type Part,
 } from 'firebase/ai'
 import { firebaseApp } from '../firebase/config'
@@ -45,10 +46,10 @@ export const cloudGeminiClient: ModelClient = {
       throw new Error('The source exceeds the 18 MB request limit. Use a smaller document.')
     async function generate(name: string, timeout: number) {
       try {
-        return await getGenerativeModel(ai, { model: name, generationConfig }).generateContent(
-          input,
-          { timeout },
-        )
+        return await getGenerativeModel(ai, {
+          mode: InferenceMode.ONLY_IN_CLOUD,
+          inCloudParams: { model: name, generationConfig },
+        }).generateContent(input, { timeout })
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError')
           throw new Error('Cloud Gemini timed out. Try again.', { cause: error })

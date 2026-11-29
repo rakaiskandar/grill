@@ -1,6 +1,6 @@
 import { chunkArticleParagraphs, chunkParagraphs, hashText, MAX_CHUNKS_PER_DOC, normalizeText } from '../extraction/chunker'
 import { citationKey, makeCitation } from '../extraction/metadata-parser'
-import type { GroundedCitation, Paper, RawDocument } from '../extraction/types'
+import type { ExtractedQuote, GroundedCitation, Paper, RawDocument } from '../extraction/types'
 import { rankQuotes, type StudyFocus } from '../session/quote-triager'
 import { openGrillDB } from '../storage/db'
 
@@ -28,9 +28,16 @@ function sourceAddress(url: string) {
   return url.split('#', 1)[0]
 }
 
-function boundedPassages(rows: GroundedCitation[]) {
+function boundedPassages(rows: GroundedCitation[], chunks: readonly ExtractedQuote[] = []) {
+  const positions = new Map<string, number>()
+  for (const [index, chunk] of chunks.entries()) {
+    const text = normalizeText(chunk.text)
+    if (!positions.has(text)) positions.set(text, index)
+  }
+  const position = (row: GroundedCitation) => positions.get(normalizeText(row.text)) ?? chunks.length
   rows.sort(
     (a, b) =>
+      position(a) - position(b) ||
       (a.locator.page ?? 0) - (b.locator.page ?? 0) ||
       (a.locator.paragraph ?? 0) - (b.locator.paragraph ?? 0),
   )
@@ -111,10 +118,10 @@ export async function loadReferences() {
       Number(!!b.sourceKey) - Number(!!a.sourceKey) ||
       (newest.get(b.id) ?? '').localeCompare(newest.get(a.id) ?? ''),
   )
-  for (const { id, sourceUrl, title, authors, year, doi, organization } of documents) {
+  for (const { id, sourceUrl, title, authors, year, doi, organization, chunks } of documents) {
     const address = sourceAddress(sourceUrl) || id
     if (bySource.has(address)) continue
-    const passages = boundedPassages(byDocument.get(id) ?? [])
+    const passages = boundedPassages(byDocument.get(id) ?? [], chunks)
     bySource.set(address, {
       source: { id, sourceUrl, title, authors, year, doi, organization },
       passages,
@@ -150,7 +157,11 @@ export async function deleteReference(documentId: string) {
   ])
 }
 
-export async function searchCitations(query: string, documentId: string) {
+export async function searchCitations(
+  query: string,
+  documentId: string,
+  chunks?: readonly ExtractedQuote[],
+) {
   const terms = tokens(query).filter(
     term =>
       !/^(a|an|the|what|is|are|of|in|on|for|to|and|about|how|does|do|can|with|me|show|find)$/.test(
@@ -160,9 +171,10 @@ export async function searchCitations(query: string, documentId: string) {
   const citations = await (
     await openGrillDB()
   ).getAllFromIndex('citations', 'documentId', documentId)
-  if (!terms.length) return boundedPassages(citations)
+  const passages = boundedPassages(citations, chunks)
+  if (!terms.length) return passages
   const phrase = terms.join(' ')
-  return boundedPassages(citations)
+  return passages
     .map(row => {
       const text = tokens(row.text + ' ' + (row.locator.section ?? ''))
       const coverage = terms.filter(term => text.includes(term)).length / terms.length

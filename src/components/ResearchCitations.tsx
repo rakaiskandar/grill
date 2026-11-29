@@ -299,6 +299,7 @@ export function ResearchCitations({
     ? undefined
     : (sources?.find(doc => doc.id === (sourceId || documentId)) ?? sources?.[0])
   const readerId = source?.id
+  const readerChunks = source?.chunks
   useEffect(() => {
     let active = true
     setResults(undefined)
@@ -306,7 +307,7 @@ export function ResearchCitations({
     setSelectedPage(undefined)
     if (readerId) {
       setError('')
-      void searchCitations('', readerId)
+      void searchCitations('', readerId, readerChunks)
         .then(rows => {
           if (active) setResults({ documentId: readerId, rows })
         })
@@ -317,7 +318,7 @@ export function ResearchCitations({
     return () => {
       active = false
     }
-  }, [readerId])
+  }, [readerId, readerChunks])
 
   useEffect(() => {
     ++version.current
@@ -368,7 +369,7 @@ export function ResearchCitations({
           : undefined
       const evidence = documentEvidence(matches, source.id, pdf)
       if (controller.signal.aborted || id !== version.current) return
-      const response = await infer(deepDivePrompt(query, source.title, evidence, pdf), true)
+      const response = await infer(deepDivePrompt(query, source.title, evidence, pdf), 'cloud')
       if (!controller.signal.aborted && id === version.current)
         setExplanation({ response, evidence })
     } catch (e) {

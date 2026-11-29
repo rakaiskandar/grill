@@ -605,6 +605,9 @@ button[aria-pressed='true'],
 .deep-dive-picker select {
   width: 100%;
 }
+.deep-dive-picker select option{
+  width: 50%;
+}
 .workspace-grid {
   display: grid;
   grid-template-columns: minmax(230px, 1fr) minmax(0, 2.3fr);
@@ -852,6 +855,12 @@ button[aria-pressed='true'],
 }
 .passage-select .excerpt {
   font-weight: var(--weight-regular);
+  white-space: pre-wrap;
+}
+.passage-select[aria-pressed='true'] .excerpt {
+  display: block;
+  line-clamp: none;
+  overflow: visible;
 }
 .copy-actions {
   margin-top: 7px;

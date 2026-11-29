@@ -2,16 +2,19 @@ import { routingConfig } from '../firebase/remote-config'
 import { countPromptTokens, nanoAvailability, nanoClient, prepareNano } from './nano-client'
 import type { ModelRequest } from './types'
 
+export type EngineMode = 'auto' | 'nano' | 'cloud'
+
 export async function infer<T>(
   request: ModelRequest<T>,
-  allowCloud = request.task === 'synthesis',
+  mode: EngineMode = request.task === 'synthesis' ? 'cloud' : 'nano',
+  onRoute?: (route: 'Local Nano' | 'Cloud Gemini') => void,
 ): Promise<T> {
   if ((request.images?.length || request.document) && request.task !== 'synthesis')
     throw new Error('Page images are only supported for Deep Dive synthesis.')
   const config = await routingConfig()
   if (request.task === 'synthesis' && !config.enable_cross_quote_synthesis)
     throw new Error('Cross-quote synthesis is disabled.')
-  if (request.task !== 'synthesis') {
+  if (request.task !== 'synthesis' && mode !== 'cloud') {
     try {
       if (!config.local_enabled)
         throw new Error('Local AI is disabled by the routing_config.local_enabled setting.')
@@ -23,7 +26,7 @@ export async function infer<T>(
         )
       const availability = await nanoAvailability()
       const needsDownload = availability === 'downloadable' || availability === 'downloading'
-      if (needsDownload && allowCloud) {
+      if (needsDownload && mode === 'auto') {
         void prepareNano().catch(() => undefined)
       } else {
         if (!needsDownload && availability !== 'available')
@@ -37,11 +40,12 @@ export async function infer<T>(
           throw new Error(
             `This prompt uses ${count} tokens. The local limit is ${limit}. Try a shorter claim or answer.`,
           )
-        window.dispatchEvent(new CustomEvent('grill-inference-route', { detail: 'Local Nano' }))
-        return await nanoClient.generate(request)
+        const result = await nanoClient.generate(request)
+        onRoute?.('Local Nano')
+        return result
       }
     } catch (error) {
-      if (!allowCloud) {
+      if (mode === 'nano') {
         if (error instanceof Error && /execution config/i.test(error.message))
           throw new Error(
             'Chrome found Gemini Nano but could not start it. Check the model status in chrome://on-device-internals and retry.',
@@ -51,8 +55,9 @@ export async function infer<T>(
       }
     }
   }
-  if (!allowCloud) throw new Error('Cross-quote synthesis requires cloud inference.')
+  if (mode === 'nano') throw new Error('Cross-quote synthesis requires cloud inference.')
   const { cloudGeminiClient } = await import('./cloud-gemini-client')
-  window.dispatchEvent(new CustomEvent('grill-inference-route', { detail: 'Cloud Gemini' }))
-  return cloudGeminiClient.generate(request, config.cloud_model)
+  const result = await cloudGeminiClient.generate(request, config.cloud_model)
+  onRoute?.('Cloud Gemini')
+  return result
 }

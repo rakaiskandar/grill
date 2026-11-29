@@ -124,6 +124,29 @@ it('ranks topic evidence over partial matches and ignores title-only matches', a
   expect(getAllFromIndex).toHaveBeenCalledWith('citations', 'documentId', paper.id)
 })
 
+it('uses capture order for shared locators in Deep Dive and References', async () => {
+  const locator = { page: 1, paragraph: 2 }
+  const paper = {
+    id: 'paper',
+    title: 'Paper',
+    authors: [],
+    sourceUrl: 'https://paper.test',
+    chunks: [{ text: 'Zebra study first.', locator }, { text: 'Analysis comes second.', locator }],
+  }
+  const [first, second] = paper.chunks.map(chunk => makeCitation(paper, chunk, []))
+  const legacy = makeCitation(paper, { text: 'Legacy passage.', locator: { page: 2 } }, [])
+  const rows = [second, legacy, first]
+  const order = [first, second, legacy]
+  sdk.open.mockResolvedValue({
+    getAllFromIndex: async () => [...rows],
+    transaction: () => ({
+      objectStore: (store: string) => ({ getAll: async () => store === 'documents' ? [paper] : rows }),
+    }),
+  })
+  expect(await searchCitations('', paper.id, paper.chunks)).toEqual(order)
+  expect((await loadReferences())[0].passages).toEqual(order)
+})
+
 function captureStore() {
   const documents = new Map<string, StoredDocument>()
   const citations = new Map<string, GroundedCitation>()
