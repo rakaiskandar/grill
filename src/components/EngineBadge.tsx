@@ -156,7 +156,7 @@ export function EngineBadge() {
                   <span>On-Device Nano</span>
                   {nanoUnavailable && <span className="pill-mini error">Incompatible</span>}
                 </div>
-                <p>Strictly on-device execution. No prompt data leaves your machine.</p>
+                <p>Configured for English. No prompt data leaves your machine. For other languages, select Cloud Gemini.</p>
                 {nanoUnavailable && (
                   <small className="engine-warning">
                     <AlertCircle size={11} /> Hardware or flags not ready. Check
@@ -178,7 +178,7 @@ export function EngineBadge() {
                 <div className="engine-option-title">
                   <span>Cloud Gemini</span>
                 </div>
-                <p>Direct inference using {cloudModel} with expanded context support.</p>
+                <p>Uses {cloudModel}. Follows your excerpt, answer, or query language. Sends request content to Google.</p>
               </div>
             </button>
           </div>

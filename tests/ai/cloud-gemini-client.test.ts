@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { AIError, AIErrorCode, InferenceMode } from 'firebase/ai'
 import { cloudGeminiClient } from '../../src/ai/cloud-gemini-client'
-import { questionPrompt } from '../../src/ai/prompts'
+import { evaluationPrompt, questionPrompt } from '../../src/ai/prompts'
 import { deepDivePrompt, documentEvidence } from '../../src/ai/deep-dive'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 const sdk = vi.hoisted(() => ({ check: vi.fn(), model: vi.fn(), generate: vi.fn() }))
@@ -145,6 +145,7 @@ it('requires connectivity and App Check before sending a structured Firebase AI 
     mode: InferenceMode.ONLY_IN_CLOUD,
     inCloudParams: {
       model: 'gemini-3.5-flash-lite',
+      systemInstruction: expect.any(String),
       generationConfig: {
         responseMimeType: 'application/json',
         responseJsonSchema: expect.objectContaining({ required: ['question'] }),
@@ -172,6 +173,68 @@ it('tries Flash-Lite first and uses a shorter backup attempt for a server error'
   expect(sdk.generate).toHaveBeenNthCalledWith(1, req.text, { timeout: 20_000 })
   expect(sdk.generate).toHaveBeenNthCalledWith(2, req.text, { timeout: 10_000 })
   expect(sdk.check).toHaveBeenCalledOnce()
+  expect(sdk.model.mock.calls[1][1].inCloudParams.systemInstruction).toBe(
+    sdk.model.mock.calls[0][1].inCloudParams.systemInstruction,
+  )
+})
+
+it.each([
+  {
+    request: questionPrompt('La compresión reduce el tamaño de los datos transmitidos.'),
+    response: { question: '¿Cómo reduce la compresión el tamaño de los datos?' },
+    instruction: 'language of the source excerpt',
+  },
+  {
+    request: questionPrompt('Kompresi mengurangi ukuran data yang dikirim.'),
+    response: { question: 'Bagaimana kompresi mengurangi ukuran data?' },
+    instruction: 'language of the source excerpt',
+  },
+  {
+    request: evaluationPrompt('Compression reduces transmitted data size.', [
+      { question: 'How does compression help?', answer: 'Kompresi mengurangi ukuran data.' },
+    ]),
+    response: { verdict: 'mastered', reasoning: 'Jawaban menjelaskan manfaat kompresi.' },
+    instruction: 'language of the latest substantive answer',
+  },
+  {
+    request: evaluationPrompt('Compression reduces transmitted data size.', [
+      { question: 'Bagaimana kompresi membantu?', answer: 'Tidak tahu.' },
+    ]),
+    response: {
+      verdict: 'missed',
+      reasoning: 'Jawaban belum menjelaskan mekanismenya.',
+      grounded_explanation: 'Kompresi mengurangi ukuran data yang dikirim.',
+    },
+    instruction: 'Accept equivalent terminology across languages',
+  },
+  {
+    request: deepDivePrompt('Apa keterbatasan metode ini?', 'English paper', documentEvidence([
+      makeCitation(
+        { id: 'doc', title: 'English paper', sourceUrl: 'https://paper.test', authors: [] },
+        { text: 'Compression reduces transmitted data size.', locator: { page: 1 } },
+        [],
+      ),
+    ], 'doc')),
+    response: {
+      status: 'insufficient',
+      message: 'Bukti yang tersedia belum cukup untuk menjawab pertanyaan ini.',
+      insights: [],
+    },
+    instruction: "language of the reader's topic query",
+  },
+])('preserves multilingual structured output for $request.task', async ({ request, response, instruction }) => {
+  sdk.model.mockReturnValue({ generateContent: sdk.generate })
+  sdk.generate.mockResolvedValue({ response: { text: () => JSON.stringify(response) } })
+
+  await expect(cloudGeminiClient.generate<unknown>(request, 'gemini-3.5-flash-lite')).resolves.toEqual(response)
+
+  const options = sdk.model.mock.calls[0][1].inCloudParams
+  expect(options.systemInstruction).toContain(instruction)
+  expect(options.systemInstruction).toContain('enum values, and citation numbers')
+  expect(options.generationConfig.responseMimeType).toBe('application/json')
+  expect(sdk.generate).toHaveBeenCalledWith(request.text, {
+    timeout: request.task === 'synthesis' ? 30_000 : 20_000,
+  })
 })
 
 it('bounds synthesis and reports the timeout without another cloud request', async () => {
