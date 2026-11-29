@@ -15,9 +15,11 @@ vi.mock('../../src/storage/db', async original => ({
 }))
 
 it('retries the selected question with cloud consent and displays provider errors', async () => {
+  let finishQuestion!: (value: { question: string }) => void
+  const question = new Promise<{ question: string }>(resolve => { finishQuestion = resolve })
   cloud
     .mockRejectedValueOnce(new Error('Cloud provider returned 503'))
-    .mockResolvedValueOnce({ question: 'How does compression improve throughput?' })
+    .mockReturnValueOnce(question)
   const availability = vi.fn().mockResolvedValue('unavailable')
   vi.stubGlobal('LanguageModel', { availability })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -84,6 +86,10 @@ it('retries the selected question with cloud consent and displays provider error
     storageState.grill_engine_mode = 'cloud'
     availability.mockClear().mockResolvedValue('available')
     await act(async () => button('Retry question').click())
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Preparing your question…')
+    expect(container.querySelector('textarea')).toBeNull()
+    await act(async () => finishQuestion({ question: 'How does compression improve throughput?' }))
+    expect(container.textContent).not.toContain('Preparing your question…')
     expect(container.querySelector('form')?.textContent).toContain(
       'How does compression improve throughput?',
     )

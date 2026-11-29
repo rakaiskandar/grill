@@ -25,6 +25,7 @@ import { useGrillReader } from '../shared/useGrillReader'
 import { SourceReader } from '../workspace/SourceReader'
 import { grillOnSource } from '../shared/grill-launch'
 import { GrillSession } from './GrillSession'
+import { LoadingStatus } from './LoadingStatus'
 
 const emptyMatches: GroundedCitation[] = []
 const PASSAGE_PAGE_SIZE = 10
@@ -424,7 +425,7 @@ export function ResearchCitations({
         {source && !grillCitation && sources && sources.length > 1 && (
           <label className="filter-label deep-dive-picker">
             Change source
-            <select value={source.id} onChange={e => setSourceId(e.target.value)}>
+            <select title={source.title} value={source.id} onChange={e => setSourceId(e.target.value)}>
               {sources.map(doc => <option key={doc.id} value={doc.id}>{doc.title}</option>)}
             </select>
           </label>
@@ -458,6 +459,7 @@ export function ResearchCitations({
         {grillCitation && <button ref={panes.back} className="back-to-question" onClick={panes.backToQuestion}>Back to question</button>}
         <SourceReader
           source={source}
+          loading={loadingSource}
           showTitle={false}
           selected={grillCitation ? panes.evidence : selected}
           selectedPage={grillCitation ? undefined : selectedPage}
@@ -487,7 +489,7 @@ export function ResearchCitations({
               concept={concept}
               onShowSource={panes.showSource}
             />
-          ) : (
+          ) : !loadingSource && (
             <>
               {(source?.pdfUrl || source?.pdfBytes) && (
                 <div className="dive-consent">
@@ -498,7 +500,7 @@ export function ResearchCitations({
                   {allowPdf && <p className="meta">Explore reads the original PDF across all pages. Limits: 10 MB and 300 pages.</p>}
                 </div>
               )}
-              {!explanation && !generating && (
+              {!loading && !explanation && !generating && (
                 <p>
                   Enter a topic to find explanations grounded in this source. Original excerpts remain
                   available below.
@@ -576,7 +578,7 @@ export function ResearchCitations({
                 </section>
               )}
               {loading ? (
-                <p role="status">Finding passages…</p>
+                <LoadingStatus message="Loading captured passages…" />
               ) : (
                 !matches.length &&
                 !error && (

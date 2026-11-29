@@ -8,6 +8,7 @@ import { orderPdfRows } from '../extraction/pdf-column-sorter'
 import { openPdf, pageItems } from '../extraction/pdf-worker-bridge'
 import { fetchPdf } from '../extraction/remote-pdf-streamer'
 import type { StoredDocument } from '../storage/db'
+import { LoadingStatus } from '../components/LoadingStatus'
 
 const MIN_ZOOM = 50
 const MAX_ZOOM = 200
@@ -181,7 +182,7 @@ function PdfReader({
           Opened the source page. An exact text highlight could not be located.
         </p>
       )}
-      {!error && !pdf && <p role="status">Loading PDF…</p>}
+      {!error && !pdf && <LoadingStatus message="Opening PDF…" />}
       {pdf && (
         <div
           className="flex-none overflow-x-auto"
@@ -216,6 +217,7 @@ function PdfReader({
 
 export function SourceReader({
   source,
+  loading = false,
   showTitle = true,
   selected,
   selectedPage,
@@ -226,6 +228,7 @@ export function SourceReader({
   openingGrill,
 }: {
   source?: StoredDocument
+  loading?: boolean
   showTitle?: boolean
   selected?: GroundedCitation
   selectedPage?: number
@@ -348,6 +351,8 @@ export function SourceReader({
             )
           })}
         </article>
+      ) : loading ? (
+        <LoadingStatus message="Reading source…" />
       ) : (
         <p className="empty">Select a passage to open its source.</p>
       )}

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { ArrowLeft } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { GrillSession } from '../components/GrillSession'
+import { LoadingStatus } from '../components/LoadingStatus'
 import { canRead, captureSource, sourceFromTab } from '../shared/active-source'
 import { getReaderLaunch, returnToWorkspace } from '../shared/grill-launch'
 import { extractRemotePdf } from '../extraction/remote-pdf-streamer'
@@ -107,7 +108,7 @@ function Overlay() {
           active
         />
       ) : (
-        <p role="status">Reading this page…</p>
+        <LoadingStatus message="Reading source…" />
       )}
     </aside>
   )

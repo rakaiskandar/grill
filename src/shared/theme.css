@@ -599,14 +599,17 @@ button[aria-pressed='true'],
   color: var(--muted);
 }
 .deep-dive-picker {
-  flex: 0 1 250px;
+  flex: 0 1 14rem;
   min-width: 0;
 }
 .deep-dive-picker select {
   width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
-.deep-dive-picker select option{
-  width: 50%;
+.deep-dive-picker option {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .workspace-grid {
   display: grid;
@@ -1077,12 +1080,6 @@ button[aria-pressed='true'],
   }
   .workspace-content .pane {
     max-height: none;
-  }
-}
-@media (max-width: 480px) {
-  .deep-dive-heading,
-  .deep-dive-picker {
-    flex-basis: 100%;
   }
 }
 @media (max-height: 559px) {

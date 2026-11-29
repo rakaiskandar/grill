@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BookOpen, Layers3, ScanSearch } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { DeckReview } from '../components/DeckReview'
+import { LoadingStatus } from '../components/LoadingStatus'
 import { References, ResearchCitations } from '../components/ResearchCitations'
 import { captureSource, sourceFromTab, workspaceUrl } from '../shared/active-source'
 import { ingest } from '../storage/library'
@@ -105,7 +106,7 @@ function Workspace() {
         )}
       </header>
       <main className="workspace-content">
-        {loading && <p className="capture-banner" role="status">Reading the active tab…</p>}
+        {loading && view !== 'deep-dive' && <LoadingStatus message="Reading source…" />}
         {error && <p className="capture-banner" role="alert">{error}</p>}
         {view === 'deck' && <DeckReview />}
         {view === 'references' && <References key={documentId} />}

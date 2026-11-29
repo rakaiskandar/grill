@@ -1,4 +1,5 @@
 import { RemoveCard } from './RemoveCard'
+import { LoadingStatus } from './LoadingStatus'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SocraticSession } from '../session/socratic-fsm'
 import type { SessionState } from '../session/types'
@@ -113,15 +114,16 @@ export function GrillSession({
   }, [active, first?.id, first?.text, concept?.heading, concept?.claim])
 
   if (!first) return <p role="status">No readable passage is available for a question.</p>
+  if (!quote && active) return <LoadingStatus message="Preparing your question…" />
   return (
     <>
       {quote && (
         <section className="sheet grid content-start gap-4 py-3">
           <header className="session-heading flex items-baseline justify-between gap-3">
             <h2>{concept?.heading ?? 'Question'}</h2>
-            <small className="whitespace-nowrap">Probes {state?.probes ?? 0}/2</small>
+            {state && <small className="whitespace-nowrap">Probes {state.probes}/2</small>}
           </header>
-          {loading && <p role="status">Preparing question…</p>}
+          {loading && <LoadingStatus message="Preparing your question…" />}
           {state && (
             <>
               {state.turns.length > 0 && <details>

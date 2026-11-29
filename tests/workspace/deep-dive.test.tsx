@@ -66,6 +66,10 @@ it('sends the complete PDF only after consent and navigates citations beyond ext
   document.body.append(container)
   const root = createRoot(container)
   try {
+    await act(async () => root.render(<ResearchCitations documentId={pdf.id} loadingSource />))
+    expect(container.querySelector('.reader-pane [role="status"]')?.textContent).toBe('Reading source…')
+    expect(container.querySelector('.original-excerpts')).toBeNull()
+    expect(container.querySelector<HTMLButtonElement>('.spotlight button')?.disabled).toBe(true)
     await act(async () => {
       root.render(
         <ResearchCitations
@@ -74,6 +78,7 @@ it('sends the complete PDF only after consent and navigates citations beyond ext
         />,
       )
     })
+    expect(container.textContent).not.toContain('Reading source…')
     const checkboxes = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')
     expect(checkboxes).toHaveLength(1)
     expect(checkboxes[0].disabled).toBe(false)
