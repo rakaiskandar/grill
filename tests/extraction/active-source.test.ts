@@ -126,3 +126,19 @@ it('keeps structured content-script extraction when it contains readable passage
   expect(await captureSource(source)).toBe(captured)
   expect(executeScript).not.toHaveBeenCalled()
 })
+
+it('does not call the broad text fallback after an article gate or index is identified', async () => {
+  const source = { tabId: 7, url: 'https://paper.test/article', title: 'Article' }
+  const executeScript = vi.fn()
+  const captureIssue = 'article-unavailable'
+  vi.stubGlobal('chrome', {
+    tabs: {
+      sendMessage: vi.fn(async (_id, message) =>
+        message.type === 'GET_CONTENT_TYPE' ? 'text/html' : { chunks: [], captureIssue },
+      ),
+    },
+    scripting: { executeScript },
+  })
+  await expect(captureSource(source)).rejects.toThrow('The article is unavailable')
+  expect(executeScript).not.toHaveBeenCalled()
+})

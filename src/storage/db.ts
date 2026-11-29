@@ -21,7 +21,7 @@ export interface Review {
   latencyMs: number
 }
 
-export type StoredDocument = Paper & Omit<RawDocument, 'metadata'> & { sourceKey?: string }
+export type StoredDocument = Paper & Omit<RawDocument, 'metadata' | 'captureIssue'> & { sourceKey?: string }
 type CardRecord = Omit<Card, 'createdAt' | 'archived'> &
   Partial<Pick<Card, 'createdAt' | 'archived'>> & { sm2?: unknown }
 

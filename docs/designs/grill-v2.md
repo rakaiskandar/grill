@@ -281,6 +281,55 @@ Extend `tests/firebase/sync-engine.test.ts` and `tests/session/socratic-fsm.test
 
 Acceptance requires: unsigned-in and offline card saves; recovery after closing and reopening with pending work; a fresh-device card restore with the original available quote and locator; legacy cards with missing evidence; a citation retained after local reference deletion; malformed and oversized remote records; local-file path redaction; old acknowledgements racing with newer edits; duplicate retries; sign-out during upload; account mismatch; rejected cross-user access; and local reference deletion remaining deleted on that device. Verify that no unreferenced full-text corpus or PDF bytes are uploaded. Run the existing build, test and lint pipeline, then manually test two Chrome profiles, reconnect behavior and live emulator rules. SDK mocks alone do not establish end-to-end recovery.
 
+
+
+## Structured HTML source reader
+
+The structured reader design and online news coverage were approved on 2026-11-29. Author: Grill contributors.
+
+### Problem and reading experience
+
+Flattening HTML into study chunks loses list nesting, code formatting, table structure, and heading boundaries. A content root can also admit navigation or side material. Capture the reader's semantic structure alongside its study evidence and preserve the source's reading order.
+
+- Show the title, lead, paragraphs, sections, nested lists, quotations, emphasis, inline code, code blocks, and data tables. Preserve list numbering and code indentation. Wrap prose and scroll wide code and tables within the reader.
+- Generate a keyboard-accessible Contents control from body headings. Use smaller text, plain rows, subdued subsection labels, medium-weight top-level sections, and visible keyboard focus. Cap the outline at 260 pixels or 35 percent of viewport height and scroll longer outlines. Omit Contents when the body has no headings.
+- Preserve line boundaries for block containers nested within headings. Separate HTTP method labels from adjacent endpoint paths even when publisher spacing comes from CSS. Preserve ordinary inline word boundaries.
+- Judge0 CE opens at the API overview and keeps each endpoint's method, path, details, and visible examples together. Authentication and Submissions belong in the outline. Exclude navigation, repeated heading permalinks, and collapse controls. Examples behind site controls remain accessible through Open original. [Judge0 CE API docs](https://ce.judge0.com/)
+- Wikipedia opens at the article lead and follows History and its subsections in article order. Keep useful infobox fields in a collapsed Quick facts region and footnote markers linked to the original. Exclude site menus, edit controls, and navigation templates. [The New York Times article](https://en.wikipedia.org/wiki/The_New_York_Times)
+
+### Technical design
+
+1. **Select content.** In [readability-extractor.ts](../../src/extraction/readability-extractor.ts), preserve the detached-document approach. Prefer recognized documentation and encyclopedia roots, then semantic article or main landmarks with substantial body content. Legacy documentation uses generic signals such as ordered headings, body text, endpoint labels, and code blocks to identify a contiguous container and reject link-only menus. Keep Readability and visible-text recovery as fallbacks. Read metadata before filtering, retain math as source text, and assess visibility against the rendered active tab before copying. Preserve visible endpoint labels while removing hidden content and page controls.
+2. **Serialize structure.** [types.ts](../../src/extraction/types.ts) defines an optional versioned HTML reader payload with ordered allowlisted blocks, inline runs, and stable capture-local block IDs. Include heading levels, nested lists and numbering, code whitespace, table headers and cell spans, and safe link destinations. Resolve relative links against the source. Support HTTP(S) content links and internal jumps where the captured target exists. Strip scripts, handlers, styles, embeds, and resource-loading attributes. Render typed data through React elements under the existing MV3 CSP. Publisher media and interactive widgets remain accessible through Open original.
+3. **Map evidence.** Derive evidence text from the same blocks, excluding navigation, infoboxes, and bibliography from study evidence. Keep passage locators, normalized hashes, and the 60-passage limit. [chunker.ts](../../src/extraction/chunker.ts) associates each emitted HTML passage with its supporting block IDs, including combined blocks and split blocks. Store mappings on document chunks. Resolve selected citations by document ID and passage text, scroll to the first supporting block, and highlight the mapped blocks. Deduplication uses the first captured occurrence. Reader blocks beyond the evidence budget remain browsable.
+4. **Persist captures.** Store the optional payload in IndexedDB through [library.ts](../../src/storage/library.ts) and [db.ts](../../src/storage/db.ts). Cap serialized reader data at 512 KiB UTF-8 and stop at the last complete block that fits. Capture from the article start and show Capture shortened with Open original at the limit. Generate mapped evidence from retained body blocks so every mapped citation has a reader target. On same-hash recapture, backfill reader data and mappings atomically only when stored passage text and locators match. Otherwise retain the existing record and citation view. Changed evidence uses the existing new-capture path.
+5. **Display captures.** [SourceReader.tsx](../../src/workspace/SourceReader.tsx), [HtmlSourceArticle.tsx](../../src/workspace/HtmlSourceArticle.tsx), and [theme.css](../../src/shared/theme.css) render supported HTML payloads with outline navigation, optional facts, and passage highlights. Earlier captures and visible-text recovery use the passage view. PDF sources use the PDF viewer. The additive document fields require no IndexedDB version change. Citation records retain their text and locators.
+
+### Online news compatibility
+
+Use the same reader for individual news articles and other prose pages. The public Guardian example has a headline, standfirst, byline, publication date, and linked prose. The AP example has duplicated headlines, gallery and sharing controls before the lead, and a related-story card between article sections. Show one headline and retain prose on both sides of an inserted card. Browser verification results appear below. [The Guardian article](https://www.theguardian.com/environment/2025/nov/05/still-a-chance-to-return-to-1-point-5c-climate-goal-researchers-say) [AP News article](https://apnews.com/article/cop31-climate-talks-united-nations-global-warming-baed7f1491d16a00ee9b60a35596e1f6)
+
+| What the active tab shows | Reader behavior |
+| --- | --- |
+| An individual article, including a subscriber article the user has already opened | Show headline, standfirst, visible byline and publication date when available, and body paragraphs, headings, quotations, and inline links in source order. |
+| A publisher gate with an identifiable readable preview | Show Article preview and Open original. Ground study actions in visible preview paragraphs. |
+| A gate, consent prompt, or loading shell with no readable article prose | Show an unavailable state with Open original. Skip creating study evidence from the prompt. The user can retry after the article becomes readable. |
+| A newspaper homepage, section index, or search results | Ask the user to open an individual article. Exclude unrelated headline lists from article evidence. |
+
+Use semantic article markup for body selection and Mozilla Readability on the sanitized copy when a suitable landmark is absent. Qualify the selected region using coherent prose and local structure. Title or schema metadata alone is insufficient. Treat publication details as header metadata and anchor evidence to body blocks. Remove identifiable ads, sharing controls, comments, duplicate pull quotes, and related-story modules while preserving surrounding paragraphs. Open original supplies galleries and live or interactive features. [Mozilla Readability API](https://github.com/mozilla/readability#api-reference)
+
+Check rendered visibility before detached copying through [html-visibility.ts](../../src/extraction/html-visibility.ts). A synthetic check of the earlier extractor found that it could capture an inline-style-hidden paragraph. Stylesheets can also hide or clip body text, and a gate can block access while leaving text in the DOM. Capture only a verified preview where access is visibly limited. Use the unavailable state when its boundary is uncertain. Structured metadata supplies title, author, publisher, and publication date, while article text comes from rendered body blocks. An identified gate or index stops broad visible-text recovery from treating prompts or headline lists as evidence. Keep capture local to the current tab with no alternate URLs, publisher API requests, or automated gate interaction.
+
+Gate detection uses visible controls and known container patterns. An inline preview without an explicit preview container is limited to three paragraphs and 220 words before the gate. A blocking modal produces an unavailable capture. Recheck these heuristics as publisher layouts change.
+
+### Acceptance and verification
+
+- Extraction fixtures cover legacy documentation with sibling navigation, encyclopedia infoboxes and nested sections, generic and short articles, mixed text and nested lists, heading permalinks, and endpoint labels. Verify order, code indentation, table headers, and removal of hidden or executable markup.
+- Storage regressions cover reopening, same-hash backfill, mismatched locators, split and combined passages, duplicate passage text, and retained citation identities. Workspace regressions cover structured rendering, outline focus, optional facts, and highlighting all blocks supporting a citation.
+- Cover subscriber views, visible teasers with hidden or clipped continuations, blocking modal gates with body text behind them, consent-only pages, and news indexes. Check headline deduplication, visible metadata, body order across inserted modules, and exclusion of hidden text and boilerplate through every recovery path.
+- In unpacked Chrome, open the example sources, navigate later sections and Deep Dive citations, check narrow-screen keyboard navigation and contained overflow, verify Capture shortened at the byte cap, and check an existing PDF source.
+- Build and lint passed, and all 160 unit tests passed. Temporary-profile Chrome checks passed for Judge0, Wikipedia, and The Guardian at a 420-pixel viewport, including outline jumps where headings exist and contained horizontal overflow. AP News presented a Cloudflare challenge with an empty body, so live AP article rendering remains unverified.
+
 ### File tree
 
 ```text

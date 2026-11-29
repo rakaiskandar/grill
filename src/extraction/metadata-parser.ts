@@ -40,7 +40,7 @@ function names(value: unknown): string[] {
   return typeof value === 'string' && value.trim() ? [value.trim()] : []
 }
 
-export function htmlMetadata(doc: Document, url: string) {
+export function htmlPageMetadata(doc: Document, url: string) {
   const tags = [...doc.querySelectorAll<HTMLMetaElement>('meta[name],meta[property]')]
   const values = (...keys: string[]) =>
     keys
@@ -100,7 +100,21 @@ export function htmlMetadata(doc: Document, url: string) {
   result.year ??= String(new Date().getFullYear())
   if (!authors.length && !structuredAuthors.length && genericAuthor)
     result.organization = genericAuthor
-  return result
+  const types = (row: Record<string, unknown>) => names(row['@type'])
+    .map(type => type.split(/[/#]/).at(-1) ?? '')
+  const article = records.find(row => types(row).some(type => /(?:Article|BlogPosting)$/i.test(type)))
+  const news = values('og:type')[0] === 'article' ||
+    !!article && types(article).some(type => /(?:NewsArticle|ReportageNewsArticle)$/i.test(type))
+  return {
+    metadata: result,
+    news,
+    restricted: article?.isAccessibleForFree === false || article?.isAccessibleForFree === 'false',
+    homepage: records.some(row => types(row).includes('CollectionPage')) || values('og:type')[0] === 'website',
+  }
+}
+
+export function htmlMetadata(doc: Document, url: string) {
+  return htmlPageMetadata(doc, url).metadata
 }
 
 const placeholder = /^(?:untitled(?: document)?|unknown|anonymous|user|admin(?:istrator)?|microsoft (?:word|powerpoint).*|.*\.(?:docx?|tex|pdf))$/i

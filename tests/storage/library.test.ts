@@ -7,7 +7,7 @@ import {
   searchCitations,
 } from '../../src/storage/library'
 import { makeCitation } from '../../src/extraction/metadata-parser'
-import type { GroundedCitation } from '../../src/extraction/types'
+import type { GroundedCitation, RawDocument } from '../../src/extraction/types'
 import type { StoredDocument } from '../../src/storage/db'
 
 const sdk = vi.hoisted(() => ({ open: vi.fn() }))
@@ -220,6 +220,36 @@ it('repairs local PDF attribution on recapture while keeping the linked citation
   expect(citations.get(original)).toMatchObject({
     paperTitle: 'Latency', authors: ['Ada Lovelace'], citationKey: 'LovelaceND', ...doc.chunks[0],
   })
+})
+
+it('backfills reader blocks on same-hash recapture without changing citations, and maps split passages', async () => {
+  const { citations, documents, documentWrites } = captureStore()
+  const first = 'The study begins with local collection.'
+  const long = Array.from({ length: 350 }, (_, index) => `observation${index}`).join(' ')
+  const metadata = { id: 'original', sourceUrl: 'https://paper.test/html', title: 'Protocol', authors: [] }
+  const raw: RawDocument = { metadata, chunks: [
+    { text: first, locator: { paragraph: 1 } }, { text: long, locator: { paragraph: 2 } },
+  ] }
+  await ingest(raw)
+  const ids = [...citations.keys()]
+  const structured: RawDocument = { ...raw, metadata: { ...metadata, id: 'recapture' },
+    htmlReader: { version: 1, blocks: raw.chunks.map((block, index) => ({
+      id: `block-${index + 1}`, element: { tag: 'p', children: [block.text] },
+    })) },
+    chunks: raw.chunks.map((block, index) => ({ ...block, blockIds: [`block-${index + 1}`] })),
+  }
+  const mismatched = { ...structured, chunks: structured.chunks.map(block => ({
+    ...block, locator: { ...block.locator, section: 'Different heading' },
+  })) }
+  await ingest(mismatched)
+  expect(documentWrites).toHaveBeenCalledTimes(1)
+  expect((await ingest(structured)).documentId).toBe('original')
+  expect(documentWrites).toHaveBeenCalledTimes(2)
+  const [stored] = documents.values()
+  expect(stored.htmlReader).toEqual(structured.htmlReader)
+  expect(stored.chunks.map(chunk => chunk.blockIds)).toEqual([['block-1', 'block-2'], ['block-2']])
+  expect([...citations.keys()]).toEqual(ids)
+  expect([...citations.values()].every(row => !('blockIds' in row))).toBe(true)
 })
 
 it('caps and deduplicates legacy References passages and prefers the bounded capture for a repeated source', async () => {

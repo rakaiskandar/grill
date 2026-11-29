@@ -75,7 +75,7 @@ export async function ingest(doc: RawDocument) {
         const textHash = hashes[index]
         if (seen.has(textHash)) return []
         seen.add(textHash)
-        return [{ ...makeCitation(metadata, quote, tokens(quote.text)), textHash }]
+        return [{ ...makeCitation(metadata, { text: quote.text, locator: quote.locator }, tokens(quote.text)), textHash }]
       })
   if (existing && doc.pdfUrl && doc.metadata.sourceUrl.startsWith('file:') &&
     (existing.title !== metadata.title || JSON.stringify(existing.authors) !== JSON.stringify(metadata.authors)
@@ -86,9 +86,17 @@ export async function ingest(doc: RawDocument) {
         citationKey: citationKey(metadata) })
       await citations.put(row)
     }
+  } else if (existing && doc.htmlReader && (!existing.htmlReader || existing.htmlReader.version !== doc.htmlReader.version ||
+      existing.htmlReader.preview && !doc.htmlReader.preview) &&
+      existing.chunks.length === chunks.length && existing.chunks.every(({ text, locator }, index) => {
+        const next = chunks[index]
+        return text === next.text && locator.page === next.locator.page &&
+          locator.paragraph === next.locator.paragraph && locator.section === next.locator.section
+      })) {
+    await documents.put({ ...existing, chunks, htmlReader: doc.htmlReader })
   } else if (!existing) {
     await Promise.all([
-      documents.put({ ...metadata, chunks, sourceKey, pdfUrl: doc.pdfUrl, pdfBytes: doc.pdfBytes }),
+      documents.put({ ...metadata, chunks, sourceKey, pdfUrl: doc.pdfUrl, pdfBytes: doc.pdfBytes, htmlReader: doc.htmlReader }),
       ...rows.map(row => citations.put(row)),
     ])
   }

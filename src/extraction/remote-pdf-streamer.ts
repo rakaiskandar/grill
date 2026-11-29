@@ -106,7 +106,8 @@ export async function extractRemotePdf(url: string, captureTab: () => Promise<Ra
   }
   // A readable active page can still provide evidence when its PDF request fails.
   const captured = await captureTab().catch(() => null)
-  if (captured?.chunks.some(chunk => chunk.text.trim())) return captured
+  if (captured?.captureIssue || captured?.htmlReader?.truncated ||
+    captured?.chunks.some(chunk => chunk.text.trim())) return captured
   if (failure)
     throw new Error(
       'Grill could not read the PDF. ' +

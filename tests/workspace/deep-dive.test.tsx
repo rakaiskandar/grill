@@ -6,6 +6,7 @@ import type { ModelRequest } from '../../src/ai/types'
 import type { DeepDiveResponse } from '../../src/ai/deep-dive'
 import { makeCitation } from '../../src/extraction/metadata-parser'
 import type { StoredDocument } from '../../src/storage/db'
+import { SourceReader } from '../../src/workspace/SourceReader'
 
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
@@ -26,6 +27,43 @@ vi.mock('../../src/extraction/pdf-worker-bridge', () => ({
 vi.mock('../../src/extraction/remote-pdf-streamer', () => ({
   fetchPdf: async () => new Uint8Array([1]),
 }))
+
+it('renders structured article content, focuses outline targets, and highlights all citation blocks', async () => {
+  const source: StoredDocument = {
+    id: 'article', title: 'Local report', authors: [], sourceUrl: 'https://news.test/article',
+    chunks: [{ text: 'First paragraph.\n\nSecond paragraph.', locator: { paragraph: 1 }, blockIds: ['block-2', 'block-3'] }],
+    htmlReader: { version: 1, preview: true, byline: 'By Ada Writer', blocks: [
+      { id: 'block-1', anchor: 'summary', element: { tag: 'h2', children: ['Summary'] } },
+      { id: 'block-2', element: { tag: 'p', children: ['First paragraph.'] } },
+      { id: 'block-3', element: { tag: 'p', children: ['Second paragraph.'] } },
+      { id: 'block-4', supplemental: 'facts', element: { tag: 'p', children: ['Founded 1851.'] } },
+      { id: 'block-5', element: { tag: 'pre', children: ['  Inline source example'] } },
+    ] },
+  }
+  const quote = makeCitation(source, source.chunks[0], [])
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  try {
+    await act(async () => root.render(<SourceReader source={source} selected={quote} matches={[]} />))
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Article preview')
+    expect(container.querySelectorAll('.active-passage')).toHaveLength(2)
+    expect(scroll.mock.contexts[0]).toBe(container.querySelector('[data-reader-block="block-2"]'))
+    expect(container.querySelector('pre')?.textContent).toBe('  Inline source example')
+    expect(container.querySelector('.reader-facts')?.hasAttribute('open')).toBe(false)
+    const outline = container.querySelector<HTMLDetailsElement>('.reader-contents')!
+    outline.open = true
+    await act(async () => outline.querySelector('button')!.click())
+    expect(document.activeElement).toBe(container.querySelector('[data-reader-block="block-1"]'))
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    scroll.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('sends the complete PDF only after consent and navigates citations beyond extracted text', async () => {
   mocks.infer.mockReset()

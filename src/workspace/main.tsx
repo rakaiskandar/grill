@@ -13,6 +13,8 @@ const params = new URLSearchParams(location.search)
 const initialView = params.get('tab')
 const sourceTab = params.get('sourceTab')
 const sourceUrl = params.get('sourceUrl')
+const originalUrl = sourceUrl && URL.canParse(sourceUrl) &&
+  /^(https?|file):$/.test(new URL(sourceUrl).protocol) ? sourceUrl : undefined
 const DeckSync = lazy(() =>
   import('../components/DeckSync').then(module => ({ default: module.DeckSync })),
 )
@@ -107,7 +109,9 @@ function Workspace() {
       </header>
       <main className="workspace-content">
         {loading && view !== 'deep-dive' && <LoadingStatus message="Reading source…" />}
-        {error && <p className="capture-banner" role="alert">{error}</p>}
+        {error && <p className="capture-banner" role="alert">{error}{originalUrl && (
+          <> <a href={originalUrl} target="_blank" rel="noreferrer">Open original</a></>
+        )}</p>}
         {view === 'deck' && <DeckReview />}
         {view === 'references' && <References key={documentId} />}
         {view === 'deep-dive' && (

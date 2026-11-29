@@ -9,6 +9,7 @@ import { openPdf, pageItems } from '../extraction/pdf-worker-bridge'
 import { fetchPdf } from '../extraction/remote-pdf-streamer'
 import type { StoredDocument } from '../storage/db'
 import { LoadingStatus } from '../components/LoadingStatus'
+import { HtmlSourceArticle } from './HtmlSourceArticle'
 
 const MIN_ZOOM = 50
 const MAX_ZOOM = 200
@@ -304,7 +305,8 @@ export function SourceReader({
           </div>
         )}
       </header>
-      {showTitle && source && <h3>{source.title}</h3>}
+      {source && (showTitle || source.htmlReader?.headline && source.htmlReader.headline !== source.title) &&
+        <h3>{source.htmlReader?.headline || source.title}</h3>}
       {source && !isPdf && zoomControls}
       {isPdf ? (
         <>
@@ -320,6 +322,9 @@ export function SourceReader({
           />
           {zoomControls}
         </>
+      ) : source?.htmlReader?.version === 1 ? (
+        <HtmlSourceArticle source={source} reader={source.htmlReader} selected={selected} matches={matches}
+          zoom={zoom} navigationKey={navigationKey} />
       ) : source ? (
         <article
           className="reader-article grid gap-2.5 rounded-[11px] border border-grill-line bg-grill-surface p-4.5"

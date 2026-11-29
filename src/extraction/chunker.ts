@@ -1,4 +1,4 @@
-import type { ExtractedQuote } from './types'
+import type { ExtractedQuote, SourcePassage } from './types'
 
 export const MAX_CHUNKS_PER_DOC = 60
 const MIN_WORDS = 150
@@ -16,23 +16,25 @@ export async function hashText(text: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
-export function chunkParagraphs(blocks: readonly ExtractedQuote[]) {
-  const chunks: ExtractedQuote[] = []
+export function chunkParagraphs(blocks: readonly SourcePassage[]) {
+  const chunks: SourcePassage[] = []
   const seen = new Set<string>()
   let pieces: string[] = []
   let count = 0
   let locator: ExtractedQuote['locator'] = {}
+  const blockIds = new Set<string>()
 
   function flush() {
     if (!count) return
     const text = pieces.join('\n\n')
     const key = normalizeText(text)
     if (!seen.has(key)) {
-      chunks.push({ text, locator })
+      chunks.push(blockIds.size ? { text, locator, blockIds: [...blockIds] } : { text, locator })
       seen.add(key)
     }
     pieces = []
     count = 0
+    blockIds.clear()
   }
 
   for (const block of blocks) {
@@ -57,6 +59,7 @@ export function chunkParagraphs(blocks: readonly ExtractedQuote[]) {
           : Math.min(remaining, capacity)
       const next = cursor + take
       pieces.push(block.text.slice(words[cursor].index, words[next]?.index).trimEnd())
+      block.blockIds?.forEach(id => blockIds.add(id))
       count += take
       cursor = next
       if (cursor < words.length || count === MAX_WORDS) flush()
