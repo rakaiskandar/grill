@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Grill - Recall More Think More",
-  "short_name": "Grill",
+  "name": "Grill",
+  "short_name": "grill",
   "version": "0.2.0",
   "description": "Turn what you read into questions and flashcards with links to the original source.",
   "icons": {

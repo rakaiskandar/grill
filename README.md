@@ -86,7 +86,7 @@ In Grill, select **On-Device Nano** and allow the first model download to finish
 ### 1. Clone & Install
 
 ```bash
-git clone [https://github.com/rakaiskandar/grill.git](https://github.com/rakaiskandar/grill.git)
+git clone https://github.com/rakaiskandar/grill.git
 cd grill
 npm install
 ```
