@@ -7,6 +7,8 @@ import { infer } from '../ai/hybrid-router'
 import { formatPassage } from '../extraction/passage-text'
 import { QuoteTriageList } from './QuoteTriageList'
 import { locator, type RankedCitation } from '../storage/library'
+import { ActionToast } from '../shared/action-toast'
+import { useTransientStatus } from '../shared/useTransientStatus'
 
 import type { GroundedCitation } from '../extraction/types'
 
@@ -29,6 +31,7 @@ export function GrillSession({
   const [quote, setQuote] = useState<RankedCitation>()
   const [error, setError] = useState('')
   const [removedCardId, setRemovedCardId] = useState<string>()
+  const [status, announce] = useTransientStatus()
   const [answer, setAnswer] = useState('')
   const [loading, setLoading] = useState(false)
   const [route, setRoute] = useState('')
@@ -69,6 +72,7 @@ export function GrillSession({
     onPassageChange?.()
     setQuote(citation)
     setState(undefined)
+    announce('')
     setError('')
     setAnswer('')
     setRoute('')
@@ -79,9 +83,10 @@ export function GrillSession({
     try {
       const { question } = await infer(questionPrompt(citation.text, citation.focus, concept), allowCloud)
       if (id !== generation.current) return
-      session.current = new SocraticSession(citation, question, setState, req =>
-        infer(req, cloud.current),
-      )
+      session.current = new SocraticSession(citation, question, next => {
+        setState(next)
+        if (next.phase === 'cardGenerated') announce('Saved to deck.')
+      }, req => infer(req, cloud.current))
       setState(session.current.state)
     } catch (e) {
       if (id === generation.current) {
@@ -116,16 +121,16 @@ export function GrillSession({
   return (
     <>
       {quote && (
-        <section className="sheet">
-          <header className="session-heading">
-            <h2>{concept?.heading ?? 'Grill session'}</h2>
-            <small>Probes {state?.probes ?? 0}/2</small>
+        <section className="sheet grid content-start gap-4 py-3">
+          <header className="session-heading flex items-baseline justify-between gap-3">
+            <h2>{concept?.heading ?? 'Question'}</h2>
+            <small className="whitespace-nowrap">Probes {state?.probes ?? 0}/2</small>
           </header>
           {loading && <p role="status">Preparing question…</p>}
           {state && (
             <>
-              {state.turns.length > 0 && <details className="dialogue">
-                <summary>Earlier turns ({state.turns.length})</summary>
+              {state.turns.length > 0 && <details>
+                <summary className="cursor-pointer text-grill-muted">Earlier turns ({state.turns.length})</summary>
                 {state.turns.map((turn, index) => (
                   <div key={index}>
                     <p className="bubble">
@@ -141,16 +146,17 @@ export function GrillSession({
               </details>}
               {['questioning', 'evaluating', 'probing'].includes(state.phase) && (
                 <form
+                  className="grid content-start gap-3"
                   onSubmit={e => {
                     e.preventDefault()
                     void submit()
                   }}
                 >
-                  <p className="bubble" id="grill-question">{state.question}</p>
-                  <label>
+                  <p className="text-[17px] font-semibold wrap-anywhere" id="grill-question">{state.question}</p>
+                  <label className="grid gap-1.5 font-medium">
                     Your answer
                     <textarea
-                      className="tally-input"
+                      className="tally-input min-h-20"
                       aria-describedby="grill-question"
                       ref={input}
                       rows={3}
@@ -183,15 +189,11 @@ export function GrillSession({
                   {state.explanation === quote.text ? formatPassage(quote.text) : state.explanation}
                 </p>
               )}
-              {state.phase === 'cardGenerated' && state.savedCardId && (
-                <div className="actions">
-                  <p className="save-confirmation" role="status">
-                    {removedCardId === state.savedCardId ? 'Removed from deck' : 'Saved to Deck'}
-                  </p>
-                  {removedCardId !== state.savedCardId && (
-                    <RemoveCard id={state.savedCardId} onRemoved={() => setRemovedCardId(state.savedCardId)} />
-                  )}
-                </div>
+              {state.phase === 'cardGenerated' && state.savedCardId && removedCardId !== state.savedCardId && (
+                <RemoveCard id={state.savedCardId} onRemoved={() => {
+                  setRemovedCardId(state.savedCardId)
+                  announce('Removed from deck.')
+                }} />
               )}
               {state.phase === 'missed' && error && (
                 <button
@@ -222,14 +224,14 @@ export function GrillSession({
             </button>
           ) : (
             <details className="session-source" key={quote.id}>
-              <summary>View source excerpt</summary>
+              <summary className="cursor-pointer text-grill-accent">View source excerpt</summary>
               <blockquote>{formatPassage(quote.text)}</blockquote>
               {route && <p className="meta">{route}</p>}
             </details>
           )}
           {!targetCitation && claims.length > 1 && (
-            <details className="session-source" ref={picker}>
-              <summary>Choose another passage</summary>
+            <details ref={picker}>
+              <summary className="cursor-pointer text-grill-accent">Choose another passage</summary>
               <QuoteTriageList claims={claims} selected={quote.id} onSelect={citation => {
                 if (picker.current) picker.current.open = false
                 if (citation.id !== quote.id) void start(citation)
@@ -241,6 +243,7 @@ export function GrillSession({
           {error && <p role="alert">{error}</p>}
         </section>
       )}
+      {active && <ActionToast message={status} />}
     </>
   )
 }

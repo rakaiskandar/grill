@@ -1,7 +1,8 @@
 import { useTransientStatus } from '../shared/useTransientStatus'
+import { ActionToast } from '../shared/action-toast'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZodError } from 'zod'
-import { ArrowUpRight, BookOpen, Copy, Flame as FlameIcon, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Copy, Flame as FlameIcon, ScanSearch, Search, Trash2 } from 'lucide-react'
 import { infer } from '../ai/hybrid-router'
 import {
   deepDivePrompt,
@@ -31,11 +32,12 @@ const PASSAGE_PAGE_SIZE = 10
 function CopyButtons({
   source,
   quote,
+  announce,
 }: {
   source?: Paper
   quote?: string
+  announce: (message: string) => void
 }) {
-  const [status, announce] = useTransientStatus()
   const [error, setError] = useState('')
   function copy(text: string, label: string) {
     setError('')
@@ -68,7 +70,6 @@ function CopyButtons({
           <Copy size={14} /> Copy passage
         </button>
       )}
-      {status && <span role="status">{status}</span>}
       {error && <span role="alert">{error}</span>}
     </div>
   )
@@ -171,6 +172,7 @@ export function References() {
             <CopyButtons
               key={source.id}
               source={source}
+              announce={setStatus}
             />
             {!confirmDelete && (
               <button
@@ -227,6 +229,7 @@ export function References() {
                   <blockquote>{formatPassage(quote.text)}</blockquote>
                   <CopyButtons
                     quote={quote.text}
+                    announce={setStatus}
                   />
                 </li>
               ))}
@@ -238,16 +241,9 @@ export function References() {
             )}
           </>
         )}
-        {status && (
-          <p
-            role="status"
-            className="toast"
-          >
-            {status}
-          </p>
-        )}
         {error && <p role="alert">{error}</p>}
       </section>
+      <ActionToast message={status} />
     </div>
   )
 }
@@ -279,6 +275,7 @@ export function ResearchCitations({
   const [openingGrill, setOpeningGrill] = useState(false)
   const [concept, setConcept] = useState<{ heading: string; claim: string }>()
   const [error, setError] = useState('')
+  const [status, announce] = useTransientStatus()
   const version = useRef(0)
   const operation = useRef<AbortController | undefined>(undefined)
 
@@ -392,6 +389,7 @@ export function ResearchCitations({
     insightPosition.current = panes.panel.current?.scrollTop ?? 0
     launchButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     panes.reset()
+    announce('')
     setConcept(focus)
     setGrillCitation(citation)
   }
@@ -418,9 +416,9 @@ export function ResearchCitations({
   return (
     <>
       <header className="workspace-toolbar deep-dive-toolbar">
-        <div className="deep-dive-heading">
+        <div className="pane-title">
+          <ScanSearch size={19}/>
           <h1>Deep Dive</h1>
-          {source && <p className="deep-dive-source">{source.title}</p>}
         </div>
         {source && !grillCitation && sources && sources.length > 1 && (
           <label className="filter-label deep-dive-picker">
@@ -469,7 +467,7 @@ export function ResearchCitations({
         />
         <section className="surface pane research-pane grill-pane" ref={panes.panel}>
           <header className="pane-header">
-            <h2>{grillCitation ? 'Socratic Interrogation' : 'Insights'}</h2>
+            <h2>{grillCitation ? 'Interrogation' : 'Insights'}</h2>
             {grillCitation && (
               <button
                 type="button"
@@ -519,33 +517,7 @@ export function ResearchCitations({
                       className="synthesis tally-card"
                       key={i}
                     >
-                      <div className="synthesis-header">
-                        <h2>{insight.heading}</h2>
-                        {(() => {
-                          const indices = insight.claims.flatMap(claim => claim.sources)
-                          const cited = indices.map(index => explanation.evidence[index - 1])
-                          const passage = cited.find(item => item.kind === 'passage')
-                          const citation = passage?.citation ?? matches.find(row =>
-                            cited.some(item => item.kind === 'page' && item.page === row.locator.page),
-                          )
-                          if (citation) {
-                            const claim = insight.claims.find(claim => claim.sources.some(index => {
-                              const item = explanation.evidence[index - 1]
-                              return item.kind === 'passage'
-                                ? item.citation.id === citation.id
-                                : item.page === citation.locator.page
-                            }))!
-                            return (
-                              <button className="inline-grill-btn" data-grill-key={`insight-${i}`} onClick={() => startGrill(citation, {
-                                heading: insight.heading, claim: claim.text,
-                              })}>
-                                <FlameIcon size={14} /> Grill Me on This
-                              </button>
-                            )
-                          }
-                          return <button title="This insight cites a page without a captured passage" onClick={() => showEvidence(indices[0])}>View cited page</button>
-                        })()}
-                      </div>
+                      <h2>{insight.heading}</h2>
                       {insight.claims.map((claim, j) => (
                         <p key={j}>
                           {claim.text}
@@ -572,6 +544,32 @@ export function ResearchCitations({
                           })}
                         </p>
                       ))}
+                      <footer>
+                        {(() => {
+                          const indices = insight.claims.flatMap(claim => claim.sources)
+                          const cited = indices.map(index => explanation.evidence[index - 1])
+                          const passage = cited.find(item => item.kind === 'passage')
+                          const citation = passage?.citation ?? matches.find(row =>
+                            cited.some(item => item.kind === 'page' && item.page === row.locator.page),
+                          )
+                          if (!citation) {
+                            return <button title="This insight cites a page without a captured passage" onClick={() => showEvidence(indices[0])}>View cited page</button>
+                          }
+                          const claim = insight.claims.find(claim => claim.sources.some(index => {
+                            const item = explanation.evidence[index - 1]
+                            return item.kind === 'passage'
+                              ? item.citation.id === citation.id
+                              : item.page === citation.locator.page
+                          }))!
+                          return (
+                            <button className="inline-grill-btn" data-grill-key={`insight-${i}`} onClick={() => startGrill(citation, {
+                              heading: insight.heading, claim: claim.text,
+                            })}>
+                              <FlameIcon size={14} /> Grill Me on This
+                            </button>
+                          )
+                        })()}
+                      </footer>
                     </article>
                   ))}
                 </section>
@@ -596,15 +594,16 @@ export function ResearchCitations({
                     <blockquote>{formatPassage(selected.text)}</blockquote>
                     <CopyButtons
                       quote={selected.text}
+                      announce={announce}
                     />
-                      <button
-                        type="button"
-                        className="inline-grill-btn"
-                        data-grill-key={selected.id}
-                        onClick={() => startGrill(selected)}
-                      >
-                        <FlameIcon size={12} /> Grill Me on This
-                      </button>
+                    <button
+                      type="button"
+                      className="inline-grill-btn"
+                      data-grill-key={selected.id}
+                      onClick={() => startGrill(selected)}
+                    >
+                      <FlameIcon size={12} /> Grill Me on This
+                    </button>
                   </div>
                 )}
                 <ul className="passage-list">
@@ -613,6 +612,14 @@ export function ResearchCitations({
                       className="passage"
                       key={quote.id}
                     >
+                      <button
+                        type="button"
+                        className="inline-grill-btn"
+                        data-grill-key={quote.id}
+                        onClick={() => startGrill(quote)}
+                      >
+                        <FlameIcon size={12} /> Grill Me
+                      </button>
                       <button
                         className="passage-select"
                         aria-pressed={quote.id === selected?.id}
@@ -628,17 +635,10 @@ export function ResearchCitations({
                         </span>
                         <span className="excerpt">{formatPassage(quote.text)}</span>
                       </button>
-                        <button
-                          type="button"
-                          className="inline-grill-btn"
-                          data-grill-key={quote.id}
-                          onClick={() => startGrill(quote)}
-                        >
-                          <FlameIcon size={12} /> Grill Me
-                        </button>
                       {quote.id === selected?.id && (
                         <CopyButtons
                           quote={quote.text}
+                          announce={announce}
                         />
                       )}
                     </li>
@@ -651,6 +651,7 @@ export function ResearchCitations({
           {error && <p role="alert">{error}</p>}
         </section>
       </div>
+      {!grillCitation && <ActionToast message={status} />}
     </>
   )
 }

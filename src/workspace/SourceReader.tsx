@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, FlameIcon, ZoomIn, ZoomOut } from 'lucide-react'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
 import type { BoundingBoxItem, GroundedCitation } from '../extraction/types'
 import { normalizeText } from '../extraction/chunker'
@@ -8,6 +8,10 @@ import { orderPdfRows } from '../extraction/pdf-column-sorter'
 import { openPdf, pageItems } from '../extraction/pdf-worker-bridge'
 import { fetchPdf } from '../extraction/remote-pdf-streamer'
 import type { StoredDocument } from '../storage/db'
+
+const MIN_ZOOM = 50
+const MAX_ZOOM = 200
+const ZOOM_STEP = 25
 
 function pdfMatches(items: BoundingBoxItem[], citations: GroundedCitation[]) {
   // Match against the same reading order used during extraction.
@@ -38,6 +42,7 @@ function PdfReader({
   initialPage,
   navigationKey,
   matches,
+  zoom,
 }: {
   source: StoredDocument
   selected?: GroundedCitation
@@ -45,6 +50,7 @@ function PdfReader({
   initialPage?: number
   navigationKey?: number
   matches: GroundedCitation[]
+  zoom: number
 }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>()
   const [page, setPage] = useState(selected?.locator.page ?? initialPage ?? 1)
@@ -146,7 +152,7 @@ function PdfReader({
 
   return (
     <>
-      <div className="reader-toolbar">
+      <div className="reader-toolbar flex items-center justify-center gap-2.5">
         <button
           aria-label="Previous page"
           disabled={page <= 1}
@@ -177,24 +183,31 @@ function PdfReader({
       )}
       {!error && !pdf && <p role="status">Loading PDF…</p>}
       {pdf && (
-        <div className="pdf-page">
-          <canvas
-            ref={canvas}
-            aria-label={'PDF page ' + page}
-          />
-          {highlights.map((mark, index) => (
-            <span
-              className="pdf-highlight"
-              key={index}
-              ref={index === 0 ? target : undefined}
-              style={{
-                left: mark.left + '%',
-                top: mark.top + '%',
-                width: mark.width + '%',
-                height: mark.height + '%',
-              }}
+        <div
+          className="flex-none overflow-x-auto"
+          role="region"
+          aria-label="PDF page view"
+          tabIndex={zoom > 100 ? 0 : undefined}
+        >
+          <div className="pdf-page" style={{ width: zoom + '%' }}>
+            <canvas
+              ref={canvas}
+              aria-label={'PDF page ' + page}
             />
-          ))}
+            {highlights.map((mark, index) => (
+              <span
+                className="pdf-highlight"
+                key={index}
+                ref={index === 0 ? target : undefined}
+                style={{
+                  left: mark.left + '%',
+                  top: mark.top + '%',
+                  width: mark.width + '%',
+                  height: mark.height + '%',
+                }}
+              />
+            ))}
+          </div>
         </div>
       )}
     </>
@@ -222,12 +235,38 @@ export function SourceReader({
   onGrill?: () => void
   openingGrill?: boolean
 }) {
+  const [zoom, setZoom] = useState(100)
   const active = useRef<HTMLElement>(null)
   useEffect(() => {
     active.current?.scrollIntoView({ block: 'nearest' })
   }, [selected, source, navigationKey])
   const highlighted = new Set(
     matches.filter(match => match.documentId === source?.id).map(match => match.text),
+  )
+  const isPdf = !!source && !!(source.pdfUrl || source.pdfBytes)
+  const zoomControls = (
+    <div
+      className={'reader-zoom flex items-center justify-end gap-2.5' + (isPdf ? ' reader-zoom-floating' : '')}
+      role="group"
+      aria-label="Source zoom"
+    >
+      <button
+        type="button"
+        aria-label="Zoom out"
+        disabled={zoom <= MIN_ZOOM}
+        onClick={() => setZoom(value => Math.max(MIN_ZOOM, value - ZOOM_STEP))}
+      >
+        <ZoomOut size={16} />
+      </button>
+      <button
+        type="button"
+        aria-label="Zoom in"
+        disabled={zoom >= MAX_ZOOM}
+        onClick={() => setZoom(value => Math.min(MAX_ZOOM, value + ZOOM_STEP))}
+      >
+        <ZoomIn size={16} />
+      </button>
+    </div>
   )
 
   return (
@@ -241,13 +280,15 @@ export function SourceReader({
           <h2>Source reader</h2>
         </div>
         {source && (
-          <div className="actions reader-actions">
+          <div className="flex flex-wrap items-center gap-2">
             {onGrill && (
               <button
+                type="button"
+                className="inline-grill-btn"
                 disabled={openingGrill}
                 onClick={onGrill}
               >
-                {openingGrill ? 'Opening source…' : 'Grill on source'}
+                <FlameIcon size={12} /> {openingGrill ? 'Opening source…' : 'Grill Source'}
               </button>
             )}
             <a
@@ -261,18 +302,26 @@ export function SourceReader({
         )}
       </header>
       {showTitle && source && <h3>{source.title}</h3>}
-      {source?.pdfUrl || source?.pdfBytes ? (
-        <PdfReader
-          key={source.id}
-          source={source}
-          selected={selected}
-          initialPage={initialPage}
-          selectedPage={selectedPage}
-          navigationKey={navigationKey}
-          matches={matches}
-        />
+      {source && !isPdf && zoomControls}
+      {isPdf ? (
+        <>
+          <PdfReader
+            key={source.id}
+            source={source}
+            selected={selected}
+            initialPage={initialPage}
+            selectedPage={selectedPage}
+            navigationKey={navigationKey}
+            matches={matches}
+            zoom={zoom}
+          />
+          {zoomControls}
+        </>
       ) : source ? (
-        <article className="reader-article">
+        <article
+          className="reader-article grid gap-2.5 rounded-[11px] border border-grill-line bg-grill-surface p-4.5"
+          style={{ fontSize: zoom / 100 + 'em' }}
+        >
           {source.chunks.map((chunk, index) => {
             const current = chunk.text === selected?.text
             const showHeading =

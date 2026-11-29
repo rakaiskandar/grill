@@ -33,6 +33,7 @@ it('copies the selected reference in APA and BibTeX formats', async () => {
     },
   ])
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+  vi.useFakeTimers()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.createElement('div')
   const root = createRoot(container)
@@ -45,14 +46,17 @@ it('copies the selected reference in APA and BibTeX formats', async () => {
     expect(writeText).toHaveBeenLastCalledWith(
       'Lovelace, A. (2026). Grounded learning. https://paper.test/second',
     )
-    expect(container.querySelector('[role="status"]')?.textContent).toBe('APA citation copied.')
+    expect(document.querySelector('.action-toast')?.textContent).toBe('APA citation copied.')
 
     await act(async () => button('Copy BibTeX').click())
     expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('title = {Grounded learning}'))
     expect(writeText.mock.lastCall?.[0]).toMatch(/^@misc\{/)
-    expect(container.querySelector('[role="status"]')?.textContent).toBe('BibTeX citation copied.')
+    expect(document.querySelector('.action-toast')?.textContent).toBe('BibTeX citation copied.')
+    await act(async () => vi.advanceTimersByTime(4000))
+    expect(document.querySelector('.action-toast')?.textContent).toBe('')
   } finally {
     await act(async () => root.unmount())
+    vi.useRealTimers()
   }
 })
 
@@ -113,13 +117,13 @@ it('confirms deletion in the workspace without a native dialog and keeps failed 
     expect(mocks.remove).toHaveBeenCalledWith(first.source.id)
     expect(button('Deleting…').disabled).toBe(true)
     expect(container.querySelector('.item-list button')?.hasAttribute('disabled')).toBe(true)
-    expect(container.textContent).not.toContain('Reference deleted.')
+    expect(document.querySelector('.action-toast')?.textContent).toBe('')
     await act(async () => {
       commit()
     })
     expect(container.querySelector('.detail-pane h2')?.textContent).toBe(second.source.title)
     expect(container.querySelector('.item-list')?.textContent).not.toContain(first.source.title)
-    expect(container.textContent).toContain('Reference deleted.')
+    expect(document.querySelector('.action-toast')?.textContent).toBe('Reference deleted.')
     mocks.remove.mockRejectedValueOnce(new Error('Storage unavailable.'))
     await act(async () => {
       deleteButton().click()

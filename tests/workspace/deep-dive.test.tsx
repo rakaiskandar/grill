@@ -95,14 +95,19 @@ it('sends the complete PDF only after consent and navigates citations beyond ext
     const citation = container.querySelector<HTMLButtonElement>('.synthesis .chip')!
     expect(citation.textContent).toContain('page')
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('.synthesis-header button')!.click()
+      container.querySelector<HTMLButtonElement>('.synthesis footer button')!.click()
     })
     expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 4 of 8')
     const renders = getPage.mock.calls.length
+    const floatingZoom = container.querySelector('.reader-pane .reader-zoom-floating')!
+    await act(async () => floatingZoom.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click())
+    expect(container.querySelector<HTMLElement>('.pdf-page')?.style.width).toBe('125%')
+    expect(getPage).toHaveBeenCalledTimes(renders)
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Next page"]')!.click()
     })
     expect(container.querySelector('.reader-toolbar')?.textContent).toContain('Page 5 of 8')
+    expect(container.querySelector<HTMLElement>('.pdf-page')?.style.width).toBe('125%')
     await act(async () => {
       citation.click()
     })
@@ -167,7 +172,7 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
-  const readerTitle = () => container.querySelector('.deep-dive-toolbar .deep-dive-source')?.textContent
+  const readerSource = () => container.querySelector<HTMLAnchorElement>('.reader-pane a')?.href
   const passageList = () => container.querySelector('.passage-list')?.textContent
 
   try {
@@ -179,7 +184,7 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
         />,
       )
     })
-    expect(readerTitle()).toBe(active.title)
+    expect(readerSource()).toBe(active.sourceUrl)
     expect(container.querySelector('.deep-dive-toolbar label')?.textContent).toContain('Change source')
     expect(passageList()).toContain(active.chunks[0].text)
     expect(passageList()).not.toContain(first.chunks[0].text)
@@ -197,12 +202,17 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
     expect(mocks.infer.mock.calls[0][0].text).toContain(active.chunks[0].text)
     expect(mocks.infer.mock.calls[0][0].text).not.toContain(first.chunks[0].text)
     const reader = container.querySelector('.reader-pane')
+    expect(reader?.querySelector('.reader-zoom-floating')).toBeNull()
+    await act(async () => reader?.querySelector<HTMLButtonElement>('[aria-label="Zoom out"]')!.click())
+    expect(reader?.querySelector('article')?.style.fontSize).toBe('0.75em')
     mocks.infer.mockResolvedValueOnce({ question: 'What do the intervals measure?' })
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-grill-key="insight-0"]')!.click())
+    const grill = container.querySelector<HTMLButtonElement>('.synthesis footer [data-grill-key="insight-0"]')!
+    await act(async () => grill.click())
     expect(container.querySelector('.spotlight')).toBeNull()
     expect(container.querySelector('.deep-dive-toolbar select')).toBeNull()
-    expect(readerTitle()).toBe(active.title)
+    expect(readerSource()).toBe(active.sourceUrl)
     expect(container.querySelector('.reader-pane')).toBe(reader)
+    expect(reader?.querySelector('article')?.style.fontSize).toBe('0.75em')
     expect(container.querySelector('.active-passage')).toBeNull()
     const answer = container.querySelector<HTMLTextAreaElement>('.sheet textarea')!
     await act(async () => {
@@ -231,7 +241,7 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
       )
       query.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(readerTitle()).toBe(active.title)
+    expect(readerSource()).toBe(active.sourceUrl)
     expect(getAllFromIndex).toHaveBeenCalledTimes(reads)
     expect(passageList()).toBe(originalExcerpts)
     expect(container.querySelector('.active-passage')?.textContent).toBe(active.chunks[0].text)
@@ -265,7 +275,7 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
       select.value = first.id
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(readerTitle()).toBe(first.title)
+    expect(readerSource()).toBe(first.sourceUrl)
     expect(passageList()).toContain(first.chunks[0].text)
     expect(container.querySelector('.synthesis')).toBeNull()
     expect(getAllFromIndex).toHaveBeenLastCalledWith('citations', 'documentId', first.id)

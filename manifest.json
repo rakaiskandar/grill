@@ -1,10 +1,22 @@
 {
   "manifest_version": 3,
-  "name": "grill",
+  "name": "Grill - Recall More Think More",
+  "short_name": "Grill",
   "version": "0.2.0",
-  "description": "Socratic interrogation and grounded flashcards for the page you are reading.",
+  "description": "Turn what you read into questions and flashcards with links to the original source.",
+  "icons": {
+    "16": "src/shared/brand/grill-16.png",
+    "32": "src/shared/brand/grill-32.png",
+    "48": "src/shared/brand/grill-48.png",
+    "128": "src/shared/brand/grill-128.png"
+  },
   "action": {
-    "default_title": "Open grill",
+    "default_title": "Open Grill",
+    "default_icon": {
+      "16": "src/shared/brand/grill-16.png",
+      "24": "src/shared/brand/grill-24.png",
+      "32": "src/shared/brand/grill-32.png"
+    },
     "default_popup": "src/popup/index.html"
   },
   "background": {

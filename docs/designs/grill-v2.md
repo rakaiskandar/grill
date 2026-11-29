@@ -187,11 +187,9 @@ Implementation requested 2026-11-28 after approving the visual and interaction o
   - `--ink`: `#0f172a` (slate-900 typography)
   - `--muted`: `#64748b` (slate-500 secondary metadata)
   - `--line`: `#e2e8f0` (hairline slate-200 borders)
-- **Typography**: The primary typeface is Inter: `Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`. Text elements use generous line heights (`1.6` - `1.65`) and subtle negative letter tracking (`-0.02em`) on headings for a crisp document look.
-- **Brand SVG**: `src/components/Brand.tsx` updates its flame paths:
-  - Outer flame path rendered in `#2563eb`.
-  - Inner flame path rendered in `#38bdf8`.
-  - Brand dot rendered in `#2563eb`.
+- **Typography**: Use Inter with system sans-serif fallbacks. Use regular (400) for reading text and metadata, medium (500) for utility controls and labels, semibold (600) for section titles, study questions, and primary actions, and bold (700) for workspace page titles and the wordmark. Keep the existing line heights and heading tracking.
+- Use Tailwind utilities for local layout and typography in Source Reader and Grill Session. Tailwind color utilities reference the shared palette. Keep shared controls, PDF highlights, and split-pane behavior in CSS.
+- **Extension identity**: Use **Grill - Active Recall & Flashcards** as the Chrome extension title and **Grill** as the short name and wordmark. Use the shared blue flame mark in the popup, overlay, workspace, and tab favicons. Package PNG exports of the mark for the Chrome toolbar and extension details.
 
 #### 2. Interactive Engine Selector Badge & Fallback Decoupling
 - **Device Capability Detection**: Uses `LanguageModel.availability()` to verify on-device Gemini Nano capability (`available`, `downloadable`, `downloading`, `unavailable`).
@@ -204,13 +202,14 @@ Implementation requested 2026-11-28 after approving the visual and interaction o
   - Direct Grill: Immediate Socratic retention testing on the active document or selected passage.
   - Deep Dive (Research Studio): Side-by-side exploration of AI-synthesized insights alongside the full-text or PDF reader.
 - **Tally-style Insight Blocks**: In `src/components/ResearchCitations.tsx`, AI insights are presented as clean document cards with numbered evidence chips (`[1]`, `[2]`).
-- **Inline "Grill Me on This"**: Every synthesized insight block and grounded passage provides a direct action button to trigger a focused Socratic interrogation session pinned to that specific concept, without leaving the Research Studio context.
+- **Inline "Grill Me on This"**: Place the action below each AI insight's cited claims and on grounded passages. It starts a focused Socratic session in the Research Studio.
+- **Source reader zoom**: Offer zoom out and zoom in from 50% to 200% in 25-point steps. Scale article text and PDF pages with their highlights. Keep the PDF zoom controls floating at the lower right of the reader while scrolling. Keep the current page and zoom while opening or closing a Grill session.
 
 #### Focused conversation and feedback
 
 In the standalone reader and inline workspace session, dock Grill beside the existing reader. Keep the reader mounted and preserve its page when Grill opens. On small screens show one pane at a time, with View source and Back to question preserving the answer draft and restoring focus. Show evidence navigates to the cited passage after a missed answer. During recall, navigate and highlight only on request. Hide Explore while answering. Ordinary web pages retain the compact overlay on the original page.
 
-Grill Me immediately asks one question about the first ranked passage. An explicitly selected passage or insight takes priority. Keep the source excerpt collapsed and offer Choose another passage only when alternatives exist. Browsing passages preserves the current question and draft until the reader chooses a different passage. Keep one return action, move focus to the answer field when a question is ready, preserve Enter for newlines, and submit with Ctrl/Cmd+Enter. Keep the manual override visible. Show committed card saves inline and expire transient action confirmations. Bundle Inter locally and share form spacing across the overlay and Research Studio. Insight questions use the selected concept and a cited passage, including captured text matched to a cited PDF page. When only visual page evidence is available, offer navigation to that page without treating a generated claim as a source quotation.
+Grill Me immediately asks one question about the first ranked passage. An explicitly selected passage or insight takes priority. Keep the source excerpt collapsed and offer Choose another passage only when alternatives exist. Browsing passages preserves the current question and draft until the reader chooses a different passage. Keep one return action, move focus to the answer field when a question is ready, preserve Enter for newlines, and submit with Ctrl/Cmd+Enter. Keep the manual override visible. Use four-second success toasts for passage and citation copies, reference deletion, and committed card saves and removals. Keep the Remove from deck action available after the save toast expires. Bundle Inter locally and share form spacing across the overlay and Research Studio. Insight questions use the selected concept and a cited passage, including captured text matched to a cited PDF page. When only visual page evidence is available, offer navigation to that page without treating a generated claim as a source quotation.
 
 ### Proposed local-first backup refinement
 

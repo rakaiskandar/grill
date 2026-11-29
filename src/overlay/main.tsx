@@ -18,7 +18,6 @@ const standalone = parent === window && token.startsWith('reader-')
 
 function Overlay() {
   const [claims, setClaims] = useState<RankedCitation[]>()
-  const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [navigationError, setNavigationError] = useState('')
   const [authorized, setAuthorized] = useState(false)
@@ -53,7 +52,6 @@ function Overlay() {
           const page = Number(new URLSearchParams(new URL(launch.source.url).hash.slice(1)).get('page'))
           if (Number.isSafeInteger(page) && page > 0) setInitialPage(page)
           setReader(source)
-          setTitle(source.title)
           setClaims(ranked)
         }
         return
@@ -68,7 +66,6 @@ function Overlay() {
       const doc = await captureSource(source)
       const result = await ingest(doc)
       if (active) {
-        setTitle(doc.metadata.title)
         setClaims(result.claims)
       }
     }
@@ -100,14 +97,6 @@ function Overlay() {
         </button>
       </header>
       {navigationError && <p role="alert">{navigationError}</p>}
-      {title && (
-        <p
-          className="overlay-title"
-          title={title}
-        >
-          {title}
-        </p>
-      )}
       {error ? (
         <p role="alert">{error}</p>
       ) : claims ? (

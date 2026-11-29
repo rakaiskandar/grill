@@ -6,6 +6,13 @@ import { makeCitation } from '../../src/extraction/metadata-parser'
 
 const cloud = vi.hoisted(() => vi.fn())
 vi.mock('../../src/ai/cloud-gemini-client', () => ({ cloudGeminiClient: { generate: cloud } }))
+const storage = vi.hoisted(() => ({ open: vi.fn(), removed: vi.fn() }))
+vi.mock('../../src/storage/db', async original => ({
+  ...(await original<typeof import('../../src/storage/db')>()),
+  openGrillDB: storage.open,
+  removeCard: storage.removed,
+  notifyDeckChange: vi.fn(),
+}))
 
 it('retries the selected question with cloud consent and displays provider errors', async () => {
   cloud
@@ -112,6 +119,66 @@ it('retries the selected question with cloud consent and displays provider error
       root.unmount()
     })
     container.remove()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('shows temporary toasts after card writes and keeps removal available after the save toast', async () => {
+  let finishSave!: () => void
+  let finishRemoval!: () => void
+  const saved = new Promise<void>(resolve => { finishSave = resolve })
+  storage.open.mockResolvedValue({
+    transaction: () => ({ objectStore: () => ({ put: vi.fn() }), done: saved }),
+  })
+  storage.removed.mockReturnValue(new Promise<void>(resolve => { finishRemoval = resolve }))
+  cloud
+    .mockResolvedValueOnce({ question: 'How does batching help?' })
+    .mockResolvedValueOnce({
+      verdict: 'missed',
+      reasoning: 'The answer omits setup costs.',
+      grounded_explanation: 'Batching shares setup costs.',
+    })
+  vi.stubGlobal('LanguageModel', { availability: async () => 'unavailable' })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.useFakeTimers()
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const citation = makeCitation(
+    { id: 'd', title: 'Paper', sourceUrl: 'https://paper.test', authors: [] },
+    { text: 'Batching shares setup costs.', locator: { page: 1 } },
+    [],
+  )
+  const button = (label: string) =>
+    [...container.querySelectorAll('button')].find(el => el.textContent === label)
+  const toast = () => document.querySelector('.action-toast')?.textContent
+  try {
+    await act(async () => root.render(<GrillSession active claims={[{ ...citation, score: 1 }]} />))
+    const answer = container.querySelector('textarea')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(answer, 'It helps.')
+      answer.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => button('Submit answer')!.click())
+    expect(toast()).toBe('')
+    expect(button('Remove from deck')).toBeUndefined()
+    await act(async () => finishSave())
+    expect(toast()).toBe('Saved to deck.')
+    await act(async () => vi.advanceTimersByTime(4000))
+    expect(toast()).toBe('')
+
+    await act(async () => button('Remove from deck')!.click())
+    await act(async () => button('Remove card')!.click())
+    expect(toast()).toBe('')
+    await act(async () => finishRemoval())
+    expect(toast()).toBe('Removed from deck.')
+    expect(button('Remove from deck')).toBeUndefined()
+    await act(async () => vi.advanceTimersByTime(4000))
+    expect(toast()).toBe('')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   }
 })

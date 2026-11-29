@@ -42,7 +42,7 @@ export function DeckSync() {
     }
   }, [])
   return (
-    <div>
+    <div className="flex justify-center items-center">
       <button
         onClick={() =>
           void (signedIn ? signOut(firebaseAuth()) : signIn()).catch(e => setError(String(e)))

@@ -36,6 +36,11 @@ function Workspace() {
   const launch = useRef(false)
 
   useEffect(() => {
+    const tab = tabs.find(tab => tab.id === view)
+    document.title = (tab?.label ?? 'Workspace') + ' | Grill'
+  }, [view])
+
+  useEffect(() => {
     if (!sourceTab || !sourceUrl || launch.current) return
     launch.current = true
     async function read() {
