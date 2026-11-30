@@ -19,6 +19,8 @@
   </p>
 </div>
 
+<img src="src/shared/brand/image-3.png" alt="image 3" />
+
 ## Why `grill`?
 
 Reading dense research papers, whitepapers, and technical documentation often creates an **illusion of competence** highlighting passages or reading AI summaries feels productive, yet core mechanisms, trade-offs, and citations fade quickly.
