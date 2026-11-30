@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { ResearchCitations } from '../../src/components/ResearchCitations'
 import type { ModelRequest } from '../../src/ai/types'
 import type { DeepDiveResponse } from '../../src/ai/deep-dive'
@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   pdfOpen: vi.fn(),
   loadPdf: vi.fn(),
 }))
+beforeEach(() => {
+  vi.stubGlobal('chrome', { storage: { local: { get: async () => ({ grill_engine_mode: 'cloud' }) } } })
+})
 vi.mock('../../src/storage/db', () => ({ openGrillDB: mocks.open }))
 vi.mock('../../src/ai/hybrid-router', () => ({ infer: mocks.infer }))
 vi.mock('../../src/extraction/pdf-evidence', async original => ({
@@ -168,7 +171,8 @@ it('sends the complete PDF only after consent and navigates citations beyond ext
     expect(container.querySelector('.reader-pane')?.textContent).toContain('Page reference')
     expect(rendersAfterNavigation).toBeGreaterThan(renders)
     expect(getPage).toHaveBeenCalledTimes(rendersAfterNavigation)
-    expect(container.querySelector('.dive-results')).toBeNull()
+    expect(container.querySelector('.dive-results')).toBeTruthy()
+    expect(container.querySelector('.dive-results')?.textContent).toContain('Question changed. Explore to update these insights.')
     expect(container.querySelector('.reader-pane')?.textContent).toContain('Page reference')
     expect(container.querySelector('.pdf-highlight')).toBeNull()
   } finally {
@@ -291,7 +295,8 @@ it('sends text only on Explore and keeps explanations and the reader scoped to t
     expect(passageList()).toContain(active.chunks[0].text)
     expect(container.textContent).not.toContain('text matches')
     expect(getAllFromIndex.mock.calls.every(call => call[2] === active.id)).toBe(true)
-    expect(container.querySelector('.dive-results')).toBeNull()
+    expect(container.querySelector('.dive-results')?.textContent).toContain('confidence intervals')
+    expect(container.querySelector('.dive-results')?.textContent).toContain('Question changed. Explore to update these insights.')
     // Concept exploration is available even without shared query words.
     await act(async () => {
       container.querySelector<HTMLButtonElement>('.spotlight button')!.click()

@@ -9,12 +9,15 @@ export async function infer<T>(
   mode: EngineMode = request.task === 'synthesis' ? 'cloud' : 'nano',
   onRoute?: (route: 'Local Nano' | 'Cloud Gemini') => void,
 ): Promise<T> {
+  request.signal?.throwIfAborted()
+  const attachments = !!(request.images?.length || request.document)
+  if (mode === 'nano' && attachments) throw new Error('Original PDF and image analysis requires Cloud Gemini.')
   if ((request.images?.length || request.document) && request.task !== 'synthesis')
     throw new Error('Page images are only supported for Deep Dive synthesis.')
   const config = await routingConfig()
   if (request.task === 'synthesis' && !config.enable_cross_quote_synthesis)
     throw new Error('Cross-quote synthesis is disabled.')
-  if (request.task !== 'synthesis' && mode !== 'cloud') {
+  if (!attachments && mode !== 'cloud') {
     try {
       if (!config.local_enabled)
         throw new Error('Local AI is disabled by the routing_config.local_enabled setting.')
@@ -45,6 +48,7 @@ export async function infer<T>(
         return result
       }
     } catch (error) {
+      request.signal?.throwIfAborted()
       if (mode === 'nano') {
         if (error instanceof Error && /execution config/i.test(error.message))
           throw new Error(
@@ -56,6 +60,7 @@ export async function infer<T>(
     }
   }
   if (mode === 'nano') throw new Error('Cross-quote synthesis requires cloud inference.')
+  request.signal?.throwIfAborted()
   const { cloudGeminiClient } = await import('./cloud-gemini-client')
   const result = await cloudGeminiClient.generate(request, config.cloud_model)
   onRoute?.('Cloud Gemini')

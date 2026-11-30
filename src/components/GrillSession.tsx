@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SocraticSession } from '../session/socratic-fsm'
 import type { SessionState } from '../session/types'
 import { questionPrompt } from '../ai/prompts'
-import { infer, type EngineMode } from '../ai/hybrid-router'
+import { infer } from '../ai/hybrid-router'
+import { readEngineMode } from '../shared/engine-preference'
 import { formatPassage } from '../extraction/passage-text'
 import { QuoteTriageList } from './QuoteTriageList'
 import { locator, type RankedCitation } from '../storage/library'
@@ -49,16 +50,6 @@ export function GrillSession({
   useEffect(() => {
     if (active && (state?.phase === 'questioning' || state?.phase === 'probing')) input.current?.focus()
   }, [active, state?.phase, state?.question])
-  async function readEngineMode(): Promise<EngineMode> {
-    try {
-      const { grill_engine_mode: mode } = await chrome.storage.local.get('grill_engine_mode')
-      if (mode === undefined) return 'auto'
-      return mode === 'auto' || mode === 'cloud' ? mode : 'nano'
-    } catch {
-      return 'nano'
-    }
-  }
-
   async function start(citation: RankedCitation) {
     const id = ++generation.current
     session.current?.cancel()

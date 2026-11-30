@@ -5,6 +5,7 @@
 - **Updated** 2026-11-30
 - **Status** Implementation specification
 - **Deep Dive explanation scope** Approved; implementation requested 2026-11-25
+- **On-device Deep Dive scope** Approved; implementation requested and implemented 2026-11-30
 - **Tally Blue UI & Research Studio scope** Approved; implementation requested 2026-11-28
 - **Predecessor** [grill v1](grill.md)
 
@@ -37,7 +38,9 @@ Vite builds three HTML entries. The popup uses the active tab ID and captures it
 
 ### Firebase SDK on-device inference
 
-The Firebase AI Logic SDK runs eligible Grill prompts in `ONLY_ON_DEVICE` mode. App Check-protected Cloud Gemini, Auto fallback, and Deep Dive use `ONLY_IN_CLOUD` and default to `gemini-3.5-flash-lite` through the Gemini Developer API. Remote Config normalizes legacy model defaults and preserves configured models and the `max_local_tokens` routing threshold. In Deep Dive, each returned claim lists numbered evidence from the selected source. The workspace resolves those numbers to captured passages or original PDF pages. Extension code, the PDF.js worker, and the export assets are bundled locally.
+The approved [on-device Deep Dive scope](#on-device-deep-dive-approved-scope) extends text-only synthesis to Nano with complete captured-text batching. Explore follows the shared engine preference, Auto permits a disclosed whole-request cloud fallback, and Nano-only never uploads. Original PDF/image inference remains cloud-only with separate consent. Workspace and popup selectors stay synchronized.
+
+The Firebase AI Logic SDK runs eligible Grill prompts and bounded text-only Deep Dive batches in `ONLY_ON_DEVICE` mode. App Check-protected Cloud Gemini, Auto fallback, and original-PDF Deep Dive use `ONLY_IN_CLOUD` and default to `gemini-3.5-flash-lite` through the Gemini Developer API. Remote Config normalizes legacy model defaults and preserves configured models and the `max_local_tokens` routing threshold. In Deep Dive, each returned claim lists numbered evidence from the selected source. The workspace resolves those numbers to captured passages or original PDF pages. Extension code, the PDF.js worker, and the export assets are bundled locally.
 
 ### Build and optional sync
 
@@ -125,7 +128,7 @@ For a query such as "reinforcement learning", Deep Dive should explain relevant 
 - Use all captured text and, with separate consent, the original PDF as evidence. Original PDF input permits inspection of tables, figures, and pages absent from extracted text. Never send the complete PDF based on text-only consent.
 - Report insufficient evidence when available text or pages cannot support an answer. Do not invent the contents of missing tables or unreadable figures.
 - Keep raw source reading available when cloud consent is declined, inference fails, or no supported insight is found.
-- Prevent results and citation targets from a previous query or document appearing as current results.
+- Label completed insights with their submitted question. Retain them while the question draft is edited or cleared, but never show another document's results as current.
 
 #### Non-goals
 
@@ -133,11 +136,11 @@ Full-document OCR, scanned-document ingestion, guaranteed recognition of every t
 
 #### Implementation decisions
 
-Implementation was requested after scope approval. Keep explanations and rendered evidence in workspace memory, with no database migration, new dependency, or background-worker state. Changing the query, document, consent, or page selection clears generated results and invalidates pending work.
+Implementation was requested after scope approval. Keep explanations and rendered evidence in workspace memory, with no database migration, new dependency, or background-worker state. Changing the document, engine, or PDF consent clears generated results and invalidates pending work. Editing the question cancels pending work while retaining the last completed insights for the same source and configuration.
 
-Typing a question invalidates generated answers only. It does not reload or filter original excerpts, reset the selected citation, rerender the PDF page, or move the reader. Load excerpts and reset reader selection only when the selected source changes. Citation clicks and reader navigation explicitly control the source view.
+Typing or clearing the question changes a draft, not the completed result. Label results with their original submitted question and indicate when the draft differs. A new Explore shows a spinner, current processing status, loading placeholders, and Cancel, with the submit button disabled and labeled Exploring. Hide previous insights while the new request runs; replace them only on success. A failed or cancelled request restores the last completed result rather than erasing it. Editing the draft cancels pending work immediately; late responses cannot replace completed results. Do not reload or filter original excerpts, reset the selected citation, rerender the PDF page, or move the reader on typing. Load excerpts and reset reader selection only when the selected source changes. Citation clicks and reader navigation explicitly control the source view.
 
-Clicking Explore authorizes that request to send selected-source text and the question to Cloud Gemini; disclose this next to Explore without a source-text checkbox. Keep original-PDF consent separate and unchecked. No inference runs on typing or opening the workspace. The topic input is an open question about the selected document, not an excerpt filter. Load all captured passages in source order, up to the existing 60-passage capture limit, without keyword ranking or sampling. Send their full text, rejecting text over 160,000 characters rather than silently truncating it. Captured text can still omit parts of a long source; disclose that boundary.
+Explore follows the shared engine preference. In Nano mode it processes captured text locally without upload. In Auto it tries Nano first and may send the complete question and captured text to Cloud Gemini if local processing cannot complete; disclose this before Explore. In Cloud mode Explore authorizes that cloud request directly. Keep original-PDF consent separate and unchecked; checking it in Auto uses cloud for that request, and Nano mode disables it. No inference runs on typing or opening the workspace. The topic input is an open question about the selected document, not an excerpt filter. Load all captured passages in source order, up to the existing 60-passage capture limit, without keyword ranking or sampling. Process their full text in bounded local windows or send it in the cloud request, rejecting text over 160,000 characters rather than silently truncating it. Captured text can still omit parts of a long source; disclose that boundary. See [local execution and cancellation](#on-device-deep-dive-approved-scope).
 
 Simplify only the schema transmitted to Cloud Gemini by omitting array, string, and numeric bounds that expand the serving constraint; retain types, required fields, enums, and complete local Zod validation, including citation ranges and response limits.
 
@@ -169,6 +172,62 @@ Text references resolve to unchanged stored citations; PDF page references resol
 - `docs/designs/grill-v2.md`, `docs/designs/SITEMAP.md`: record the implementation behavior and scope.
 
 Run build, tests and lint. Live Firebase inference and real PDF canvas rendering also require manual verification in unpacked Chrome; mocked tests do not establish model accuracy or visual interpretation quality.
+
+### On-device Deep Dive: approved scope
+
+Approved and implementation requested on 2026-11-30: "implement local deep dive, because inference engine valid for automatic fallback if on device not support". This section consolidates the approved local Deep Dive design into the primary specification. The implemented workflow processes all captured text in local batches; it does not silently narrow exploration to a selected passage. No new dependency, database migration, background state machine, OCR, or local-language expansion is included.
+
+#### Engines, consent, and workspace controls
+
+Use the existing device-local `grill_engine_mode` preference, shared by the popup, workspace selector, inline Grill, and Deep Dive. Validate reads and synchronize mounted controls with `chrome.storage.onChanged`. A missing preference uses Auto; invalid values or failed reads use Nano-only. Keep the selector available with an empty, loading, or unreadable source. Show the actual engine used beside generated results rather than presenting the selected preference as proof of the execution route.
+
+| Engine | Explore behavior | Upload permission |
+| --- | --- | --- |
+| On-Device Nano | Process captured text locally, waiting for explicitly requested model setup when needed. | Never send questions, passages, intermediate candidates, PDFs, or images to cloud inference. |
+| Auto (Hybrid) | Try local text analysis when Nano is available; otherwise use the disclosed cloud fallback. | Clicking Explore permits sending the complete question and captured text to Google if local execution cannot complete. |
+| Cloud Gemini | Use the existing full captured-text cloud request directly. | Disclose the cloud request before Explore. |
+
+Keep original-PDF consent separate and unchecked. Disable it in Nano mode and explain that original-PDF analysis requires Cloud Gemini. Changing engines clears prior PDF consent. In Auto, enabling original-PDF consent explicitly routes that request to cloud; disclose that route before Explore. Preserve all existing PDF validation, page, byte, request-size, and timeout limits. Never silently ignore checked PDF consent and substitute text-only results.
+
+Nano receives captured text only, including text already extracted locally from PDFs. Local coverage excludes figures, tables not represented in captured text, and uncaptured pages. The current adapter requests English input/output; display that limitation and direct readers needing other languages to Cloud Gemini. Do not translate through cloud in Nano-only mode. A local request without readable captured text reports the limitation and preserves raw reading rather than inventing evidence.
+
+Local mode may require an initial model download. With Nano already available, local Explore does not require Firebase sign-in, App Check attestation, a live Remote Config fetch, or internet connectivity. Retain the bundled Firebase initialization metadata required by the existing SDK adapter. Use cached policy and defaults, respecting both `local_enabled` and `enable_cross_quote_synthesis`. On-device inference does not promise that initial model setup or unrelated SDK initialization produces no network traffic.
+
+#### Complete captured-text processing
+
+Run the pipeline in the workspace extension document, with no background-worker state. Snapshot the source, query, mode, and current operation at Explore. Keep the existing 60-passage and 160,000-character evidence bounds. The topic is an open question, not a filter: process every captured passage in source order without keyword ranking, early stopping after five candidates, or silent truncation.
+
+1. Check `LanguageModel.availability()` before preparing or invoking Nano. Nano-only can wait for setup; Auto falls back when the model is unavailable or still requires setup. Respect capability and policy failures before generation.
+2. Assign stable global evidence numbers to unchanged stored passages. Maintain internal text windows with the passage number and normalized-text start/end offsets. Split oversized passages near paragraph or sentence boundaries, then word boundaries, without dropping words or splitting surrogate pairs.
+3. Budget every complete local prompt, including its instructions, query, and JSON wrapper. Use the larger of the router's conservative estimate and the prepared session's available token measurement. Stay below `max_local_tokens`, defaulting to 1,200, for both extraction and later selection calls. Reject a query that leaves no space for evidence. Plan at most 240 windows; reject a larger plan before generation rather than skipping the remaining source.
+4. Process windows sequentially with one generation in flight. Report window progress and expose Cancel. Each window returns structured sufficient/insufficient output and at most two candidate insights, each with one cited claim. Bound headings to 80 characters and claims to 180 characters. Reject malformed output, inconsistent status, and citations outside the supplied window's passage number.
+5. Examine every planned window, including irrelevant windows returning insufficient evidence. A failed batch fails the local run. Keep unfinished candidates private in memory; do not show them as complete source coverage. Deduplicate identical candidate claims while retaining their original evidence mapping.
+6. Reduce more than five candidates through bounded local selection rounds. Selection outputs contain only distinct existing candidate IDs, ordered by relevance; they cannot rewrite claims or create references. Each comparison group must fit the same local token budget and each round must reduce its input count. Reject an invalid, non-reducing, or unbudgetable selection instead of looping or silently dropping candidates.
+7. Adapt selected candidates to the existing Deep Dive result contract with at most five single-claim insights and their original global source numbers. Return insufficient evidence when no candidate is supported. Keep the cloud contract's existing one-to-three claims per insight. Local results are passage-grounded insights; processing every window does not guarantee full-context cross-passage reasoning or equal quality to cloud synthesis.
+
+Prompt the model to treat source and candidate text as data, preserve qualifications, and use only supplied evidence. ID-only selection limits unsupported rewriting during repeated reduction. Valid citation numbers establish provenance and navigation, not semantic proof that a claim is correct. Never present generated candidate prose as an original quotation or invent connections between separately processed passages.
+
+#### Routing, fallback, and cancellation
+
+The local Deep Dive orchestrator owns the whole operation. Its extraction and selection calls explicitly use the local-only synthesis path. Ordinary Grill routing stays unchanged, and synthesis callers that omit a mode retain the cloud default. Reject PDF/image attachments in both the Nano adapter and router, not just the interface. Keep Firebase `ONLY_ON_DEVICE` execution and reported on-device inference-source verification; SDK preferences must not grant cloud access implicitly.
+
+In Auto, a local capability, budget, timeout, or generation failure discards intermediate candidates and restarts the existing complete captured-text request in Cloud Gemini once. Never fall back separately for an individual window or send intermediate candidates instead of the original evidence. Use only the consent granted by the current Explore operation. A valid local insufficient-evidence result remains local and does not trigger fallback. Nano-only failures offer retry or an explicit engine change without upload.
+
+Carry request-scoped abort signals through planning, token counting, local generation, selection, and cloud response handling. Apply a 30-second deadline per local generation and a 10-minute local operation deadline excluding explicit model download. No automatic local retry is included. Cancelling Explore must not destroy an unrelated Grill session.
+
+Changing query, source, engine, PDF consent, or leaving the view cancels and invalidates current work. An explicit cancel never triggers cloud fallback. Check operation identity and abort state before starting another window, publishing results, or falling back. Late responses cannot restore an old result or replace citations for the current source. Where SDK transport cancellation is unavailable, invalidate and discard its eventual response.
+
+#### State, implementation, and verification
+
+Keep windows, candidates, progress, and results in workspace memory. IndexedDB remains the source of original captures and citations; `chrome.storage.local` holds only the existing engine preference and lightweight policy cache. Preserve original-excerpt ordering, HTML/PDF citation navigation, page-only cloud citation labels, inline Grill, the two-probe ceiling, manual override, and transactional missed-card saving.
+
+- `src/ai/local-deep-dive.ts`: bounded window planning, local prompts, candidate/reference validation, ID-only selection, progress, deadlines, and whole-operation fallback.
+- `src/ai/deep-dive.ts`, `src/ai/types.ts`, `src/ai/hybrid-router.ts`, `src/ai/nano-client.ts`, `src/ai/cloud-gemini-client.ts`, `src/ai/abort.ts`: shared evidence/result contracts, explicit local synthesis, attachment guards, request cancellation, and preserved cloud behavior.
+- `src/shared/engine-preference.ts`, `src/components/EngineBadge.tsx`, `src/workspace/main.tsx`, `src/components/GrillSession.tsx`: validated preference reads, safe defaults, synchronization, and workspace engine access.
+- `src/components/ResearchCitations.tsx`, `src/shared/theme.css`: consent disclosures, PDF restrictions, engine snapshots, actual-route labels, progress/Cancel, and stale-result guards.
+- `tests/ai/local-deep-dive.test.ts`, `tests/ai/hybrid-router.test.ts`, `tests/ai/nano-client.test.ts`, `tests/workspace/deep-dive-engine.test.tsx`, and existing cloud/Deep Dive tests: complete ordered evidence coverage, prompt/work bounds, sequential calls, invalid references and IDs, insufficient results, kill switches, isolated cancellation, Auto fallback, engine synchronization, and PDF consent.
+
+Run build, all tests, and lint. Verify no cloud calls occur in Nano-only success or failure paths, Auto sends the complete original request at most once, and cancellation prevents fallback. Inspect both build modes for locally packaged scripts, worker assets, and the shared extension identity. Mocked checks do not demonstrate physical-device compatibility, Nano quality or speed, or network-free execution in Chrome. Live verification on compatible hardware must cover short/long sources, citations, cancellation during setup and generation, and offline inference after model setup.
 
 ### Stable identity for unpacked judging builds
 

@@ -5,6 +5,7 @@ export interface ModelRequest<T> {
   task: 'question' | 'evaluation' | 'synthesis'
   text: string
   responseSchema: z.ZodType<T>
+  signal?: AbortSignal
   images?: { label: string; mimeType: 'image/jpeg'; data: string }[]
   document?: { label: string; mimeType: 'application/pdf'; data: string }
 }

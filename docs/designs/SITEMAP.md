@@ -2,6 +2,7 @@
 
 | Link | Date | Author | Components | Description | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| [On-device Deep Dive](grill-v2.md#on-device-deep-dive-approved-scope) | 2026-11-30 | Grill contributors | Nano, Deep Dive, Hybrid Router, Engine Selector | Text-only local batches over captured evidence, synchronized engine selection, citation-preserving results, and explicit cloud/PDF consent. | Approved, implemented |
 | [Stable identity for unpacked judging builds](grill-v2.md#stable-identity-for-unpacked-judging-builds) | 2026-11-29 | Grill contributors | Manifest, Google OAuth, Build Setup | Shared public key, consistent extension ID, one OAuth callback, and migration guidance for unpacked judging builds. | Implementation requested |
 | [Structured HTML source reader](grill-v2.md#structured-html-source-reader) | 2026-11-29 | Grill contributors | HTML Capture, Workspace Reader, IndexedDB | Preserve reading order, section navigation, code, lists, tables, and citation jumps for HTML sources. | Approved Specification |
 | [Online news compatibility](grill-v2.md#online-news-compatibility) | 2026-11-29 | Grill contributors | HTML Capture, Workspace Reader | Use the structured reader for accessible news articles and handle previews, gates, and news indexes. | Approved Specification |

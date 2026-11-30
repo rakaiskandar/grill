@@ -897,6 +897,13 @@ button[aria-pressed='true'],
 .dive-results .synthesis p + p {
   margin-top: 10px;
 }
+.dive-loading, .dive-loading-preview { display: grid; gap: 12px; }
+.dive-loading > button { justify-self: start; }
+.dive-loading-card { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+.dive-loading-card span { height: 10px; border-radius: 4px; background: var(--tint); }
+.dive-loading-card span:first-child { width: 45%; height: 14px; }
+.dive-loading-card span:last-child { width: 75%; }
+.dive-result-query { overflow-wrap: anywhere; font-weight: 500; }
 .dive-results .chip {
   border-radius: 999px;
   min-width: 25px;
@@ -1228,6 +1235,13 @@ button[aria-pressed='true'],
   border-bottom: 1px solid var(--line);
   margin-bottom: 10px;
 }
+
+.workspace-sidebar .engine-popover {
+  left: 0;
+  right: auto;
+  width: min(340px, calc(100vw - 32px));
+}
+.deep-dive-disclosure { margin: 0; padding: 8px 16px; }
 .engine-popover-header strong {
   font-size: 13px;
   color: var(--ink);

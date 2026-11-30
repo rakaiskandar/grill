@@ -3,7 +3,8 @@ import { ActionToast } from '../shared/action-toast'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ZodError } from 'zod'
 import { ArrowUpRight, BookOpen, Copy, Flame as FlameIcon, ScanSearch, Search, Trash2 } from 'lucide-react'
-import { infer } from '../ai/hybrid-router'
+import { exploreDeepDive } from '../ai/local-deep-dive'
+import { useEngineMode, readEngineMode } from '../shared/engine-preference'
 import {
   deepDivePrompt,
   documentEvidence,
@@ -263,6 +264,8 @@ export function ResearchCitations({
   const [explanation, setExplanation] = useState<{
     response: DeepDiveResponse
     evidence: DiveEvidence[]
+    route: 'Local Nano' | 'Cloud Gemini'
+    query: string
   }>()
   const [allowPdf, setAllowPdf] = useState(false)
   const [selectedPage, setSelectedPage] = useState<number>()
@@ -279,6 +282,16 @@ export function ResearchCitations({
   const [status, announce] = useTransientStatus()
   const version = useRef(0)
   const operation = useRef<AbortController | undefined>(undefined)
+  const [progress, setProgress] = useState('')
+  const { mode, ready: engineReady } = useEngineMode(() => {
+    version.current++
+    operation.current?.abort()
+    operation.current = undefined
+    setGenerating(false)
+    setExplanation(undefined)
+    setError('')
+    setAllowPdf(false)
+  })
 
   useEffect(() => {
     if (loadingSource) return
@@ -330,7 +343,17 @@ export function ResearchCitations({
       version.current++
       operation.current?.abort()
     }
-  }, [query, readerId, allowPdf])
+  }, [readerId, allowPdf, mode])
+
+  function updateQuery(value: string) {
+    version.current++
+    operation.current?.abort()
+    operation.current = undefined
+    setGenerating(false)
+    setProgress('')
+    setError('')
+    setQuery(value)
+  }
 
   const current = results?.documentId === readerId ? results : undefined
   const matches = current?.rows ?? []
@@ -355,24 +378,31 @@ export function ResearchCitations({
   }
 
   async function explore() {
-    if (!source || generating) return
-    const id = version.current
+    if (!source || generating || !engineReady || (operation.current && !operation.current.signal.aborted)) return
+    const id = ++version.current
     const controller = new AbortController()
     operation.current?.abort()
     operation.current = controller
     setGenerating(true)
+    setProgress('')
     setError('')
-    setExplanation(undefined)
+    const submittedQuery = query.trim() || 'Explain the main findings and limitations'
     try {
+      if (await readEngineMode() !== mode) throw new Error('The engine preference changed. Explore again with the selected engine.')
+      if (mode === 'nano' && allowPdf) throw new Error('Original PDF analysis requires Cloud Gemini.')
       const pdf =
         (source.pdfUrl || source.pdfBytes) && allowPdf
           ? await loadDivePdf(source, controller.signal)
           : undefined
       const evidence = documentEvidence(matches, source.id, pdf)
       if (controller.signal.aborted || id !== version.current) return
-      const response = await infer(deepDivePrompt(query, source.title, evidence, pdf), 'cloud')
+      let route: 'Local Nano' | 'Cloud Gemini' = 'Cloud Gemini'
+      const request = { ...deepDivePrompt(query, source.title, evidence, pdf), signal: controller.signal }
+      const response = await exploreDeepDive(request, evidence, query, mode, value => { route = value }, message => {
+        if (!controller.signal.aborted && id === version.current) setProgress(message)
+      })
       if (!controller.signal.aborted && id === version.current)
-        setExplanation({ response, evidence })
+        setExplanation({ response, evidence, route, query: submittedQuery })
     } catch (e) {
       if (!controller.signal.aborted && id === version.current)
         setError(
@@ -384,6 +414,7 @@ export function ResearchCitations({
         )
     } finally {
       if (!controller.signal.aborted && id === version.current) setGenerating(false)
+      if (operation.current === controller) operation.current = undefined
     }
   }
 
@@ -447,10 +478,10 @@ export function ResearchCitations({
               value={query}
               maxLength={1000}
               placeholder="What do you want to understand about this source?"
-              onChange={e => setQuery(e.target.value)}
+              onChange={e => updateQuery(e.target.value)}
             />
-            <button type="submit" disabled={loading || !source || generating}>
-              Explore
+            <button type="submit" aria-busy={generating} disabled={loading || !source || generating || !engineReady}>
+              {generating ? 'Exploring…' : 'Explore'}
             </button>
           </form>
         )}
@@ -494,10 +525,12 @@ export function ResearchCitations({
               {(source?.pdfUrl || source?.pdfBytes) && (
                 <div className="dive-consent">
                   <label className="consent">
-                    <input type="checkbox" checked={allowPdf} onChange={e => setAllowPdf(e.target.checked)} />
+                    <input type="checkbox" disabled={mode === 'nano'} checked={allowPdf && mode !== 'nano'} onChange={e => setAllowPdf(e.target.checked)} />
                     Allow Cloud Gemini to read the original PDF
                   </label>
                   {allowPdf && <p className="meta">Explore reads the original PDF across all pages. Limits: 10 MB and 300 pages.</p>}
+                  {mode === 'nano' && <p className="meta">Original PDF analysis requires selecting Cloud Gemini in the engine selector.</p>}
+                  {allowPdf && mode === 'auto' && <p className="meta">This Explore request will use Cloud Gemini because original PDF access is enabled.</p>}
                 </div>
               )}
               {!loading && !explanation && !generating && (
@@ -506,12 +539,26 @@ export function ResearchCitations({
                   available below.
                 </p>
               )}
-              {generating && <p role="status">Preparing evidence and writing cited explanations…</p>}
-              {current && explanation && (
+              {generating && <section className="dive-loading" aria-label="Exploring source">
+                <LoadingStatus message={progress || 'Preparing evidence and writing cited explanations…'} />
+                <p className="meta">Reading the source and checking references. You can cancel this request.</p>
+                <div className="dive-loading-preview" aria-hidden="true">
+                  {[0, 1, 2].map(index => <div className="dive-loading-card" key={index}><span /><span /><span /></div>)}
+                </div>
+                <button type="button" onClick={() => {
+                  version.current++
+                  operation.current?.abort()
+                  operation.current = undefined
+                  setGenerating(false)
+                  setProgress('')
+                }}>Cancel</button>
+              </section>}
+              {current && explanation && !generating && (
                 <section
                   className="dive-results"
                   aria-label="AI explanations"
                 >
+                  <p className="meta">Generated with {explanation.route}{explanation.route === 'Local Nano' ? ' from captured text processed in local batches.' : '.'}</p>
                   {explanation.response.status === 'insufficient' && (
                     <p role="status">Insufficient evidence: {explanation.response.message}</p>
                   )}

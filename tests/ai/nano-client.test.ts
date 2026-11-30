@@ -140,3 +140,31 @@ it('blocks SDK dispatch when only the legacy Chrome factory is present', async (
   expect(create).not.toHaveBeenCalled()
   expect(fetch).not.toHaveBeenCalled()
 })
+
+it('cancels only the requesting operation and leaves another local request running', async () => {
+  const sessions: { finish: (text: string) => void; destroy: ReturnType<typeof vi.fn> }[] = []
+  vi.stubGlobal('LanguageModel', {
+    availability: async () => 'available',
+    create: async ({ signal }: { signal: AbortSignal }) => {
+      let finish!: (text: string) => void
+      const result = new Promise<string>(resolve => { finish = resolve })
+      const destroy = vi.fn()
+      signal.addEventListener('abort', destroy, { once: true })
+      sessions.push({ finish, destroy })
+      return { prompt: () => result, destroy }
+    },
+  })
+  const controller = new AbortController()
+  const first = nanoClient.generate({ ...questionPrompt('First'), signal: controller.signal })
+  const rejection = expect(first).rejects.toThrow('Cancelled')
+  const second = nanoClient.generate(questionPrompt('Second'))
+  await vi.waitFor(() => expect(sessions).toHaveLength(2))
+  controller.abort(new Error('Cancelled'))
+  await rejection
+  expect(sessions[0].destroy).toHaveBeenCalledOnce()
+  expect(sessions[1].destroy).not.toHaveBeenCalled()
+  sessions[1].finish('{"question":"Why?"}')
+  await expect(second).resolves.toEqual({ question: 'Why?' })
+  expect(sessions[1].destroy).toHaveBeenCalledOnce()
+  sessions[0].finish('{"question":"Late"}')
+})

@@ -138,3 +138,16 @@ it('runs synthesis only when enabled, always in the cloud', async () => {
   setup('available', 1, { ...defaults, enable_cross_quote_synthesis: false })
   await expect(infer(req)).rejects.toThrow('disabled')
 })
+
+it('allows explicit text-only local synthesis and never falls back after cancellation', async () => {
+  setup()
+  const req = { ...request, task: 'synthesis' as const }
+  await infer(req, 'nano')
+  expect(local).toHaveBeenCalledOnce()
+  expect(cloud).not.toHaveBeenCalled()
+  const controller = new AbortController()
+  controller.abort(new Error('Cancelled'))
+  await expect(infer({ ...req, signal: controller.signal }, 'auto')).rejects.toThrow('Cancelled')
+  expect(cloud).not.toHaveBeenCalled()
+  await expect(infer({ ...req, document: { label: 'PDF', mimeType: 'application/pdf', data: 'pdf' } }, 'nano')).rejects.toThrow('requires Cloud')
+})

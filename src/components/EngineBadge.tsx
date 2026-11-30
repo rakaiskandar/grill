@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Cpu, Cloud, Sparkles, AlertCircle, ChevronDown } from 'lucide-react'
 import { nanoAvailability } from '../ai/nano-client'
 import { routingConfig } from '../firebase/remote-config'
-
-type EngineMode = 'auto' | 'nano' | 'cloud'
+import { useEngineMode } from '../shared/engine-preference'
 
 export function EngineBadge() {
-  const [mode, setMode] = useState<EngineMode>('auto')
+  const { mode, selectMode, error } = useEngineMode()
   const [nanoStatus, setNanoStatus] = useState<string>('checking')
   const [cloudModel, setCloudModel] = useState('Gemini 3.5 Flash-Lite')
   const [open, setOpen] = useState(false)
@@ -14,16 +13,6 @@ export function EngineBadge() {
 
   useEffect(() => {
     let active = true
-
-    // Load saved engine mode
-    void chrome.storage.local
-      .get('grill_engine_mode')
-      .then(res => {
-        if (active && res.grill_engine_mode) {
-          setMode(res.grill_engine_mode as EngineMode)
-        }
-      })
-      .catch(() => undefined)
 
     // Detect Nano availability and cloud model
     void Promise.all([nanoAvailability(), routingConfig()])
@@ -57,12 +46,6 @@ export function EngineBadge() {
     window.addEventListener('mousedown', handleClickOutside)
     return () => window.removeEventListener('mousedown', handleClickOutside)
   }, [open])
-
-  async function selectMode(next: EngineMode) {
-    setMode(next)
-    setOpen(false)
-    await chrome.storage.local.set({ grill_engine_mode: next })
-  }
 
   const nanoReady = nanoStatus === 'available'
   const nanoDownloading = nanoStatus === 'downloadable' || nanoStatus === 'downloading'
@@ -106,6 +89,8 @@ export function EngineBadge() {
         />
       </button>
 
+      {error && <p role="alert">{error}</p>}
+
       {open && (
         <div
           className="engine-popover surface"
@@ -127,7 +112,7 @@ export function EngineBadge() {
             <button
               type="button"
               className={`engine-option ${mode === 'auto' ? 'selected' : ''}`}
-              onClick={() => void selectMode('auto')}
+              onClick={() => { setOpen(false); void selectMode('auto') }}
             >
               <div className="engine-option-icon">
                 <Sparkles size={16} />
@@ -146,7 +131,7 @@ export function EngineBadge() {
             <button
               type="button"
               className={`engine-option ${mode === 'nano' ? 'selected' : ''}`}
-              onClick={() => void selectMode('nano')}
+              onClick={() => { setOpen(false); void selectMode('nano') }}
             >
               <div className="engine-option-icon">
                 <Cpu size={16} />
@@ -169,7 +154,7 @@ export function EngineBadge() {
             <button
               type="button"
               className={`engine-option ${mode === 'cloud' ? 'selected' : ''}`}
-              onClick={() => void selectMode('cloud')}
+              onClick={() => { setOpen(false); void selectMode('cloud') }}
             >
               <div className="engine-option-icon">
                 <Cloud size={16} />
